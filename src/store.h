@@ -1,4 +1,8 @@
-/* store.h — SimpleTodo 数据存储层（纯 C，跨平台，UTF-8 存储） */
+/* store.h — SimpleTodo 数据存储层（纯 C，跨平台）
+ *
+ * 数据文件为 Markdown（todo.md）："- [ ]"/"- [x]" 任务、
+ * "  > " 详细描述、"- `路径`" 资料链接；兼容读取旧版 todos.txt。
+ */
 #ifndef STORE_H
 #define STORE_H
 

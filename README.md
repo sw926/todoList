@@ -27,12 +27,31 @@
 
 ## 数据存储
 
-纯文本 UTF-8，人类可读可备份：
+数据保存在一个 **Markdown 文件**里（UTF-8），人可读、可手改、可直接备份，
+放到 GitHub/Obsidian 等支持任务列表语法的地方还能直接渲染成 checkbox：
+
+```markdown
+# 待办清单
+
+- [x] 买牛奶
+
+- [ ] 完成季度报告
+  > 重点整理第三季度数据
+  > 参考去年的模板
+  - `C:\Users\sun\Documents\Q3报告.docx`
+  - `D:\资料\历史报告`
+
+- [ ] 空详情的任务
+```
 
 ```
-%APPDATA%\SimpleTodo\todos.txt
-（即 C:\Users\<用户名>\AppData\Roaming\SimpleTodo\todos.txt）
+%APPDATA%\SimpleTodo\todo.md
+（即 C:\Users\<用户名>\AppData\Roaming\SimpleTodo\todo.md）
 ```
+
+- `- [ ]` / `- [x]`：待办 / 已完成；`  > ` 行：详细描述；`  - \`路径\``：资料链接
+- 手动编辑完全允许（新增任务、勾选都会被读取）；文件头部注释说明了格式约定
+- 从 v1.0.0 的旧版 `todos.txt` 升级：首次运行自动读取并生成 `todo.md`（旧文件保留不删）
 
 ## 开机自启（可选）
 

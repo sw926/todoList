@@ -32,6 +32,8 @@
 #define APP_CLASS        L"SimpleTodoMainWnd"
 #define LINKVIEW_CLASS   L"SimpleTodoLinkView"
 #define APP_TITLE        L"待办清单"
+#define DATA_FILE        L"todo.md"        /* 数据文件（Markdown） */
+#define LEGACY_FILE      L"todos.txt"      /* 旧版格式，首次运行时自动迁移 */
 #define WM_APP_TRAY      (WM_APP + 1)
 #define WM_APP_SHOW      (WM_APP + 2)
 
@@ -68,7 +70,8 @@ static UINT g_dpi = 96;
 static Store g_store;
 static int g_pos[4] = { -1, -1, -1, -1 };   /* 窗口位置（持久化） */
 static BOOL g_loading = FALSE;
-static char g_data_path[1024];               /* UTF-8 数据文件路径 */
+static char g_data_path[1024];               /* UTF-8 数据文件路径（todo.md） */
+static char g_legacy_path[1024];             /* 旧版数据文件路径（todos.txt，迁移用） */
 static UINT g_msg_taskbar_created = 0;
 static wchar_t g_dlgtext[512];               /* 添加/编辑对话框的文本缓冲 */
 static wchar_t g_dlg_title[128];             /* 添加/编辑对话框的标题 */
@@ -1118,16 +1121,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT m, WPARAM wp, LPARAM lp)
     return DefWindowProcW(hwnd, m, wp, lp);
 }
 
-/* ---------- 数据文件路径：%APPDATA%\SimpleTodo\todos.txt ---------- */
+/* ---------- 数据文件路径：%APPDATA%\SimpleTodo\todo.md ---------- */
 static int build_data_path(void)
 {
     PWSTR app = NULL;
     if (FAILED(SHGetKnownFolderPath(&FOLDERID_RoamingAppData, 0, NULL, &app)))
         return 0;
-    wchar_t dir[512], full[1024];
+    wchar_t dir[512], full[1024], legacy[1024];
     swprintf(dir, 512, L"%ls\\SimpleTodo", app);
     CreateDirectoryW(dir, NULL);
-    swprintf(full, 1024, L"%ls\\todos.txt", dir);
+    swprintf(full, 1024, L"%ls\\%ls", dir, DATA_FILE);
+    swprintf(legacy, 1024, L"%ls\\%ls", dir, LEGACY_FILE);
     CoTaskMemFree(app);
 
     char *u = w2u(full);
@@ -1135,7 +1139,23 @@ static int build_data_path(void)
     strncpy(g_data_path, u, sizeof(g_data_path) - 1);
     g_data_path[sizeof(g_data_path) - 1] = '\0';
     free(u);
+
+    u = w2u(legacy);
+    if (!u) return 0;
+    strncpy(g_legacy_path, u, sizeof(g_legacy_path) - 1);
+    g_legacy_path[sizeof(g_legacy_path) - 1] = '\0';
+    free(u);
     return 1;
+}
+
+/* 加载数据；todo.md 不存在时尝试读取旧版 todos.txt 并迁移成 Markdown */
+static void load_store_with_migration(void)
+{
+    int r = store_load(&g_store, g_data_path, g_pos);
+    if (r == -1 && g_legacy_path[0]) {
+        if (store_load(&g_store, g_legacy_path, g_pos) == 0)
+            store_save(&g_store, g_data_path, g_pos); /* 生成 todo.md（旧文件保留不删） */
+    }
 }
 
 /* ---------- 入口 ---------- */
@@ -1162,7 +1182,7 @@ int APIENTRY wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show)
     build_data_path();
 
     /* 先读数据（拿窗口位置），再创建窗口 */
-    store_load(&g_store, g_data_path, g_pos);
+    load_store_with_migration();
 
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
     int w = MulDiv(420, (int)g_dpi, 96), h = MulDiv(640, (int)g_dpi, 96);

@@ -1,15 +1,18 @@
-/* store.c — SimpleTodo 数据存储层
+/* store.c — SimpleTodo 数据存储层（todo.md，Markdown 纯文本）
  *
- * 文件格式（UTF-8 纯文本，行分隔，人类可读）：
- *   #W x y w h        窗口位置（可选，最多一条）
- *   #T                 开始一条待办
- *   d:0|1              是否完成
- *   t:<text>           一句话描述
- *   s:<desc>           详细描述（可多条，按顺序拼接？不——整段转义存一条）
- *   l:<link>           资料链接（0..n 条）
+ * 文件格式（UTF-8，Markdown，人类可读、可手改、可备份）：
+ *   # 待办清单
+ *   <!-- 窗口: x y w h -->          可选：窗口位置
+ *   - [ ] 一句话描述                 未完成任务
+ *   - [x] 一句话描述                 已完成任务
+ *     > 详细描述行...                0..n 行（缩进引用，"> "后为原文）
+ *     - `C:\path\文件.txt`           0..n 条资料链接（代码段包裹）
  *
- * 所有字段值经过转义：'\\'->"\\\\", '\n'->"\\n", '\r'->"\\r"，
- * 因此字段内容本身不会破坏行结构。未知行在加载时被忽略（向前兼容）。
+ * 说明：
+ *  - 描述中的换行写为多行 "  > "，空行写为 "  >"
+ *  - 链接路径含反引号时用双反引号包裹："  - `` 路径 ``"
+ *  - 未知行在加载时被忽略（向前兼容，手写笔记不影响）
+ *  - 兼容读取旧版 todos.txt 行格式（含 "#T"/"t:"/"s:"/"l:"），保存一律为新格式
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,31 +33,22 @@ static char *xstrdup(const char *s)
     return p;
 }
 
-/* 计算转义后需要的长度并写入；返回写入的字符数（不含结尾 0） */
-static size_t escape_write(const char *src, char *dst)
+/* 把一行追加到多行字符串（\n 分隔） */
+static void desc_append(char **pd, const char *line)
 {
-    size_t j = 0;
-    for (const char *p = src; *p; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c == '\\') { dst[j++] = '\\'; dst[j++] = '\\'; }
-        else if (c == '\n') { dst[j++] = '\\'; dst[j++] = 'n'; }
-        else if (c == '\r') { dst[j++] = '\\'; dst[j++] = 'r'; }
-        else dst[j++] = (char)c;
+    if (!*pd) {
+        *pd = xstrdup(line);
+        return;
     }
-    dst[j] = '\0';
-    return j;
+    size_t a = strlen(*pd), b = strlen(line);
+    char *nd = (char *)realloc(*pd, a + b + 2);
+    if (!nd) return;
+    *pd = nd;
+    (*pd)[a] = '\n';
+    memcpy(*pd + a + 1, line, b + 1);
 }
 
-static char *escape_dup(const char *src)
-{
-    size_t n = strlen(src);
-    char *dst = (char *)malloc(n * 2 + 1);
-    if (!dst) return NULL;
-    escape_write(src, dst);
-    return dst;
-}
-
-/* 就地反转义 */
+/* 就地反转义（仅旧版格式使用）：\\n -> \n, \\r -> \r, \\\\ -> \\ */
 static void unescape_inplace(char *s)
 {
     size_t j = 0;
@@ -63,7 +57,7 @@ static void unescape_inplace(char *s)
             char c = s[i + 1];
             if (c == 'n') s[j++] = '\n';
             else if (c == 'r') s[j++] = '\r';
-            else s[j++] = c; /* \\ 或未知转义 */
+            else s[j++] = c;
             i++;
         } else {
             s[j++] = s[i];
@@ -90,7 +84,7 @@ static FILE *open_file(const char *path, const char *mode)
 #ifdef _WIN32
     wchar_t *wpath = u8_to_wide(path);
     if (!wpath) return NULL;
-    wchar_t wmode[8] = {0};
+    wchar_t wmode[8] = { 0 };
     for (int i = 0; mode[i] && i < 7; i++) wmode[i] = (wchar_t)mode[i];
     FILE *f = _wfopen(wpath, wmode);
     free(wpath);
@@ -184,14 +178,35 @@ int link_add(Todo *t, const char *path)
     return t->nlinks - 1;
 }
 
-/* ---------- 加载 ---------- */
+/* ---------- 读取：整文件读入 + 逐行解析 ---------- */
 
-/* 逐行读取已读入内存的缓冲区（\0 结尾），对每行回调风格的解析 */
-static void parse_lines(const char *data, Store *st, int pos_out[4])
+/* 旧版 todos.txt 格式检测：存在恰为 "#T" 的行 */
+static int looks_like_legacy(const char *data)
 {
-    if (pos_out) { pos_out[0] = pos_out[1] = pos_out[2] = pos_out[3] = -1; }
+    const char *p = data;
+    while (p && *p) {
+        const char *nl = strchr(p, '\n');
+        size_t len = nl ? (size_t)(nl - p) : strlen(p);
+        if (len == 2 && strncmp(p, "#T", 2) == 0) return 1;
+        p = nl ? nl + 1 : NULL;
+    }
+    return 0;
+}
 
-    char *buf = xstrdup(data);
+/* 跳过行首 UTF-8 BOM */
+static const char *skip_bom(const char *s)
+{
+    if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB &&
+        (unsigned char)s[2] == 0xBF)
+        return s + 3;
+    return s;
+}
+
+/* ---------- 旧版格式解析（兼容 todos.txt） ---------- */
+
+static void parse_legacy(const char *data, Store *st, int pos_out[4])
+{
+    char *buf = xstrdup(skip_bom(data));
     if (!buf) return;
 
     Todo cur;
@@ -199,11 +214,6 @@ static void parse_lines(const char *data, Store *st, int pos_out[4])
     int have = 0;
 
     char *line = buf;
-    /* 跳过 UTF-8 BOM */
-    if ((unsigned char)line[0] == 0xEF && (unsigned char)line[1] == 0xBB &&
-        (unsigned char)line[2] == 0xBF)
-        line += 3;
-
     while (line && *line) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = '\0';
@@ -227,25 +237,12 @@ static void parse_lines(const char *data, Store *st, int pos_out[4])
             cur.text = xstrdup(line + 2);
         } else if (strncmp(line, "s:", 2) == 0) {
             unescape_inplace(line + 2);
-            if (cur.desc) {
-                /* 极少见：多条 s: 行，拼接（保留两段内容） */
-                size_t a = strlen(cur.desc), b = strlen(line + 2);
-                char *nd = (char *)malloc(a + b + 2);
-                if (nd) {
-                    memcpy(nd, cur.desc, a);
-                    nd[a] = '\n';
-                    memcpy(nd + a + 1, line + 2, b + 1);
-                    free(cur.desc);
-                    cur.desc = nd;
-                }
-            } else {
-                cur.desc = xstrdup(line + 2);
-            }
+            desc_append(&cur.desc, line + 2);
         } else if (strncmp(line, "l:", 2) == 0) {
             unescape_inplace(line + 2);
             link_add(&cur, line + 2);
         }
-        /* 其他行：忽略（向前兼容） */
+        /* 其他行：忽略 */
 
         line = nl ? nl + 1 : NULL;
     }
@@ -253,6 +250,152 @@ static void parse_lines(const char *data, Store *st, int pos_out[4])
 
     free(buf);
 }
+
+/* ---------- Markdown 格式解析 ---------- */
+
+static void parse_md(const char *data, Store *st, int pos_out[4])
+{
+    char *buf = xstrdup(skip_bom(data));
+    if (!buf) return;
+
+    Todo cur;
+    memset(&cur, 0, sizeof(cur));
+    int have = 0;
+    const size_t win_tag_len = strlen("<!-- 窗口:");
+
+    char *line = buf;
+    while (line && *line) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = '\0';
+        size_t len = strlen(line);
+        if (len && line[len - 1] == '\r') line[len - 1] = '\0';
+
+        const char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+
+        /* 窗口位置（HTML 注释，不可见元数据） */
+        if (pos_out && strncmp(p, "<!-- 窗口:", win_tag_len) == 0) {
+            int x, y, w, h;
+            if (sscanf(p + win_tag_len, " %d %d %d %d", &x, &y, &w, &h) == 4) {
+                pos_out[0] = x; pos_out[1] = y; pos_out[2] = w; pos_out[3] = h;
+            }
+        }
+        /* 任务行："- [ ] " / "- [x] "（允许行尾即结束） */
+        else if (p[0] == '-' && p[1] == ' ' && p[2] == '[' &&
+                 (p[3] == ' ' || p[3] == 'x' || p[3] == 'X') && p[4] == ']' &&
+                 (p[5] == ' ' || p[5] == '\0')) {
+            if (have) store_push(st, &cur);
+            memset(&cur, 0, sizeof(cur));
+            cur.done = (p[3] != ' ');
+            cur.text = xstrdup(p[5] == ' ' ? p + 6 : p + 5);
+            have = 1;
+        }
+        /* 描述行：缩进引用 "  > 原文" */
+        else if (have && p[0] == '>') {
+            const char *rest = p + 1;
+            if (*rest == ' ') rest++;
+            desc_append(&cur.desc, rest);
+        }
+        /* 链接行："- `路径`"（单反引号包裹）或 "- `` 路径 ``"（路径含反引号时双包裹） */
+        else if (have && p[0] == '-' && p[1] == ' ') {
+            const char *q = p + 2;
+            const char *b1 = strchr(q, '`');
+            if (b1) {
+                int dbl = (b1[1] == '`');
+                const char *start = b1 + (dbl ? 2 : 1);
+                const char *b2 = strrchr(q, '`');
+                const char *end = NULL;
+                if (dbl) {
+                    /* 双反引号：结尾必须是连续两个 ` */
+                    if (b2 > b1 && b2[-1] == '`' && b2 - 1 > start) end = b2 - 1;
+                } else {
+                    if (b2 > start) end = b2;
+                }
+                if (end) {
+                    size_t n = (size_t)(end - start);
+                    char *tmp = (char *)malloc(n + 1);
+                    if (tmp) {
+                        memcpy(tmp, start, n);
+                        tmp[n] = '\0';
+                        if (n >= 2 && tmp[0] == ' ' && tmp[n - 1] == ' ') {
+                            tmp[n - 1] = '\0';
+                            memmove(tmp, tmp + 1, n - 1);
+                        }
+                        link_add(&cur, tmp);
+                        free(tmp);
+                    }
+                }
+            }
+        }
+        /* 空行：结束当前任务块 */
+        else if (have && p[0] == '\0') {
+            store_push(st, &cur);
+            memset(&cur, 0, sizeof(cur));
+            have = 0;
+        }
+        /* 其他行：忽略（手写笔记、标题等不影响） */
+
+        line = nl ? nl + 1 : NULL;
+    }
+    if (have) store_push(st, &cur);
+
+    free(buf);
+}
+
+/* ---------- Markdown 写出 ---------- */
+
+static int write_link_md(FILE *f, const char *path)
+{
+    if (strchr(path, '`'))
+        return fprintf(f, "  - `` %s ``\n", path) > 0;
+    return fprintf(f, "  - `%s`\n", path) > 0;
+}
+
+static int write_md(FILE *f, const Store *st, const int pos_in[4])
+{
+    if (fprintf(f, "# 待办清单\n\n") <= 0) return -1;
+    if (fprintf(f,
+        "<!-- SimpleTodo 数据文件（Markdown）。约定：\"- [ ]\"/\"- [x]\" 为待办/完成；\n"
+        "     \"  > \" 开头的行是详细描述；\"  - `路径`\" 是资料链接。 -->\n") <= 0) return -1;
+    if (pos_in && pos_in[2] > 0 &&
+        fprintf(f, "<!-- 窗口: %d %d %d %d -->\n",
+                pos_in[0], pos_in[1], pos_in[2], pos_in[3]) <= 0) return -1;
+    if (fputc('\n', f) == EOF) return -1;
+
+    for (int i = 0; i < st->n; i++) {
+        const Todo *t = &st->items[i];
+        if (fprintf(f, "- [%c] %s\n", t->done ? 'x' : ' ',
+                    t->text ? t->text : "") <= 0) return -1;
+
+        /* 描述：多行 → "  > " 引用行；空行 → "  >"
+         * 行尾 \r 属于内容（Windows CRLF 换行），补写一个 \r，
+         * 使其不被读取时的"行尾 \r 剥离"吃掉。 */
+        if (t->desc) {
+            const char *d = t->desc;
+            while (*d) {
+                const char *nl = strchr(d, '\n');
+                size_t len = nl ? (size_t)(nl - d) : strlen(d);
+                if (len == 0) {
+                    if (fputs("  >\n", f) == EOF) return -1;
+                } else {
+                    int extra_cr = (d[len - 1] == '\r');
+                    if (fputs("  > ", f) == EOF) return -1;
+                    if (fwrite(d, 1, len, f) != len) return -1;
+                    if (extra_cr && fputc('\r', f) == EOF) return -1;
+                    if (fputc('\n', f) == EOF) return -1;
+                }
+                d = nl ? nl + 1 : d + len;
+            }
+        }
+        for (int j = 0; j < t->nlinks; j++)
+            if (!write_link_md(f, t->links[j])) return -1;
+
+        if (fputc('\n', f) == EOF) return -1;
+    }
+    return 0;
+}
+
+/* ---------- 对外接口 ---------- */
 
 int store_load(Store *st, const char *path_utf8, int pos_out[4])
 {
@@ -262,7 +405,6 @@ int store_load(Store *st, const char *path_utf8, int pos_out[4])
     FILE *f = open_file(path_utf8, "rb");
     if (!f) return -1; /* 文件不存在 → 空库（首次运行） */
 
-    /* 读入全部内容 */
     size_t cap = 8192, len = 0;
     char *data = (char *)malloc(cap);
     if (!data) { fclose(f); return -2; }
@@ -282,27 +424,19 @@ int store_load(Store *st, const char *path_utf8, int pos_out[4])
     fclose(f);
     if (err) { free(data); return -2; }
 
-    parse_lines(data, st, pos_out);
+    if (looks_like_legacy(data))
+        parse_legacy(data, st, pos_out);
+    else
+        parse_md(data, st, pos_out);
     free(data);
     return 0;
-}
-
-/* ---------- 保存 ---------- */
-
-static int save_field(FILE *f, const char *tag, const char *value)
-{
-    char *esc = escape_dup(value ? value : "");
-    if (!esc) return -1;
-    int ok = fprintf(f, "%s%s\n", tag, esc) > 0;
-    free(esc);
-    return ok ? 0 : -1;
 }
 
 int store_save(const Store *st, const char *path_utf8, const int pos_in[4])
 {
     size_t plen = strlen(path_utf8);
-    char *tmp  = (char *)malloc(plen + 8);
-    char *bak  = (char *)malloc(plen + 8);
+    char *tmp = (char *)malloc(plen + 8);
+    char *bak = (char *)malloc(plen + 8);
     if (!tmp || !bak) { free(tmp); free(bak); return -1; }
     snprintf(tmp, plen + 8, "%s.tmp", path_utf8);
     snprintf(bak, plen + 8, "%s.bak", path_utf8);
@@ -310,19 +444,7 @@ int store_save(const Store *st, const char *path_utf8, const int pos_in[4])
     FILE *f = open_file(tmp, "wb");
     if (!f) { free(tmp); free(bak); return -1; }
 
-    int fail = 0;
-    if (pos_in && pos_in[2] > 0)
-        fail |= fprintf(f, "#W %d %d %d %d\n",
-                        pos_in[0], pos_in[1], pos_in[2], pos_in[3]) <= 0;
-
-    for (int i = 0; i < st->n && !fail; i++) {
-        const Todo *t = &st->items[i];
-        fail |= fprintf(f, "#T\nd:%d\n", t->done ? 1 : 0) <= 0;
-        if (!fail) fail |= save_field(f, "t:", t->text);
-        if (!fail && t->desc) fail |= save_field(f, "s:", t->desc);
-        for (int j = 0; j < t->nlinks && !fail; j++)
-            fail |= save_field(f, "l:", t->links[j]);
-    }
+    int fail = write_md(f, st, pos_in);
     if (fflush(f) != 0) fail = 1;
     fclose(f);
 
