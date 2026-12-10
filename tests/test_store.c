@@ -22,10 +22,18 @@ static int todo_equal(const Todo *a, const Todo *b)
     return 1;
 }
 
+/* strdup 是 POSIX 函数，C11 严格模式下不可见；自带一个可移植版本 */
+static char *dup_str(const char *s)
+{
+    char *p = malloc(strlen(s) + 1);
+    if (p) strcpy(p, s);
+    return p;
+}
+
 /* desc 必须是堆内存（store_free 会 free 它） */
 static void set_desc(Todo *t, const char *d)
 {
-    t->desc = strdup(d);
+    t->desc = dup_str(d);
 }
 
 static void test_roundtrip(const char *path)
