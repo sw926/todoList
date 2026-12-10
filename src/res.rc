@@ -1,0 +1,3 @@
+// SimpleTodo 资源：程序图标 + 清单（启用视觉样式 / DPI 感知）
+1 ICON "assets/icon.ico"
+1 24 "src/app.manifest"

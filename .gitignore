@@ -1,0 +1,12 @@
+# 构建产物
+build/
+SimpleTodo.exe
+*.o
+
+# 运行时产生的临时文件
+*.tmp
+*.bak
+
+# 系统
+.DS_Store
+Thumbs.db
