@@ -1,28 +1,44 @@
-# SimpleTodo — mingw-w64 交叉编译（macOS/Linux 上编译 Windows exe）
-#   make          编译 SimpleTodo.exe
-#   make test     运行数据层单元测试（原生 cc）
+# SimpleTodo — 用 mingw-w64 构建 Windows exe
+#
+#   make                        交叉编译 SimpleTodo.exe（自动探测 x86_64-w64-mingw32- 前缀）
+#   make OUT=dist/x86/SimpleTodo.exe ARCH=x86 CROSS=i686-w64-mingw32-
+#                               32 位版本（32 / 64 位 Windows 都能运行）
+#   make test                   数据层单元测试（原生 cc）
 #   make clean
+#
+# ARCH 是写进应用清单的处理器架构（amd64 / x86），必须与目标位数一致：
+# Windows 加载器按它在并行程序集缓存里找公共控件，找不到程序就无法启动。
 
-# 自动探测交叉编译前缀：macOS/Linux 上用 mingw-w64 交叉编译，
-# Windows MSYS2 原生环境可用 `make CROSS=`（显式传空则用原生 gcc/windres）
 ifeq ($(origin CROSS),undefined)
 CROSS := $(shell command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && echo x86_64-w64-mingw32-)
 endif
+
+OUT     ?= SimpleTodo.exe
+ARCH    ?= amd64
+OUTDIR  := $(patsubst %/,%,$(dir $(OUT)))
 CC      := $(CROSS)gcc
 WINDRES := $(CROSS)windres
 CFLAGS  := -O2 -Wall -Wextra -std=c11 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -D_WIN32_IE=0x0A00
-LIBS    := -lcomctl32 -lgdi32 -lshell32 -lole32 -luuid
+LIBS    := -lcomctl32 -lgdi32 -lshell32 -lole32 -luxtheme -luuid
 LDFLAGS := -mwindows -municode -static -static-libgcc -s
 
-.PHONY: all clean test
+RES := $(OUT:.exe=.res.o)
+MAN := $(OUTDIR)/app.manifest
 
-all: SimpleTodo.exe
+.PHONY: all test clean
 
-res.o: src/res.rc src/app.manifest assets/icon.ico
-	$(WINDRES) -O coff -o $@ $<
+all: $(OUT)
 
-SimpleTodo.exe: src/main.c src/store.c res.o
-	$(CC) $(CFLAGS) src/main.c src/store.c res.o -o $@ $(LDFLAGS) $(LIBS)
+$(MAN): src/app.manifest.in
+	@mkdir -p $(OUTDIR)
+	sed -e 's/@ARCH@/$(ARCH)/' $< > $@
+
+$(RES): src/res.rc src/app.manifest.in assets/icon.ico | $(MAN)
+	@mkdir -p $(OUTDIR)
+	$(WINDRES) -I $(OUTDIR) -O coff -o $@ src/res.rc
+
+$(OUT): src/main.c src/store.c src/store.h $(RES)
+	$(CC) $(CFLAGS) src/main.c src/store.c $(RES) -o $@ $(LDFLAGS) $(LIBS)
 
 test: build/test_store
 	./build/test_store
@@ -32,4 +48,4 @@ build/test_store: tests/test_store.c src/store.c src/store.h
 	cc -Isrc -std=c11 -Wall -Wextra tests/test_store.c src/store.c -o $@
 
 clean:
-	rm -f res.o SimpleTodo.exe build/test_store
+	rm -rf build dist SimpleTodo.exe SimpleTodo.res.o app.manifest res.o

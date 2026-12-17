@@ -1,3 +1,4 @@
-// SimpleTodo 资源：程序图标 + 清单（启用视觉样式 / DPI 感知）
+// SimpleTodo 资源：程序图标 + 应用清单（启用视觉样式 / DPI 感知）
+// app.manifest 由构建脚本从 src/app.manifest.in 生成（替换处理器架构），放在 -I 指定的输出目录里
 1 ICON "assets/icon.ico"
-1 24 "src/app.manifest"
+1 24 "app.manifest"

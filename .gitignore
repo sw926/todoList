@@ -1,7 +1,9 @@
 # 构建产物
 build/
+dist/
 SimpleTodo.exe
 *.o
+app.manifest
 
 # 运行时产生的临时文件
 *.tmp

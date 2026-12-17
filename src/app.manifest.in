@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <!-- SimpleTodo 应用程序清单
      视觉样式（comctl32 v6）、UAC 级别、支持的系统版本、Per-Monitor V2 DPI 感知。
-     注意：Windows 加载器对清单做严格校验，任何一处命名空间/元素写错都会导致
-     "并行配置不正确" 而无法启动 —— 修改后必须在真实 Windows 上启动验证
-     （CI 的 smoke 任务会做这件事）。 -->
+     @ARCH@ 由构建脚本替换成 amd64 / x86。
+     注意：并行程序集依赖的 processorArchitecture 不能写 "*" —— 那是 Visual Studio
+     的 mt.exe 嵌入时会自动替换的占位符；windres 原样嵌入，加载器找不到 "*" 架构的
+     公共控件，程序会报"并行配置不正确"而无法启动。
+     修改清单后必须在真实 Windows 上启动验证（CI 的 smoke 任务会做这件事）。 -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" processorArchitecture="*" name="SimpleTodo" type="win32"/>
+  <assemblyIdentity version="1.0.0.0" processorArchitecture="@ARCH@" name="SimpleTodo" type="win32"/>
   <description>SimpleTodo 待办清单</description>
 
   <!-- 公共控件 v6：视觉样式、 themed 复选框、ListView 等新特性 -->
@@ -13,7 +15,7 @@
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
         version="6.0.0.0" publicKeyToken="6595b64190cc5063"
-        processorArchitecture="*" language="*"/>
+        processorArchitecture="@ARCH@" language="*"/>
     </dependentAssembly>
   </dependency>
 
