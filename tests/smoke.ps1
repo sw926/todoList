@@ -299,11 +299,32 @@ function Report-Memory([string]$When) {
     Write-Host "memory ${When}: working set ${ws} KB, private ${priv} KB"
 }
 
+function Show-StartErrors {
+    # A manifest the loader rejects shows up here with the exact reason.
+    try {
+        $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'SideBySide' } -MaxEvents 3 -ErrorAction Stop
+        foreach ($e in $events) { Write-Host ('SideBySide event: ' + ($e.Message -replace "`r?`n", ' | ')) }
+    } catch { Write-Host 'no SideBySide events could be read' }
+}
+
 function Start-App {
-    $script:proc = Start-Process -FilePath $Exe -PassThru
+    $script:proc = $null
+    try {
+        $script:proc = Start-Process -FilePath $Exe -PassThru
+    } catch {
+        Show-StartErrors
+        Fail "the app could not be started: $_"
+    }
     $script:main = [IntPtr]::Zero
-    Wait-Until { $script:main = [Smoke]::MainWindow; ($script:main -ne [IntPtr]::Zero) } 'main window' 30
-    if ($script:proc.HasExited) { Fail "app exited during startup (exit code $($script:proc.ExitCode))" }
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline -and $script:main -eq [IntPtr]::Zero -and -not $script:proc.HasExited) {
+        $script:main = [Smoke]::MainWindow
+        if ($script:main -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 100 }
+    }
+    if ($script:main -eq [IntPtr]::Zero) {
+        Show-StartErrors
+        Fail "main window did not appear within 30 s (exited: $($script:proc.HasExited))"
+    }
     Start-Sleep -Milliseconds 400
 }
 
