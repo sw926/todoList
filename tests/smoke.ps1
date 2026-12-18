@@ -106,6 +106,28 @@ public static class Smoke
         return lv == IntPtr.Zero ? -1 : (int)SendMessage(lv, 0x0403, IntPtr.Zero, IntPtr.Zero);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    public struct GUITHREADINFO
+    {
+        public uint cbSize; public uint flags;
+        public IntPtr hwndActive, hwndFocus, hwndCapture, hwndMenuOwner, hwndMoveSize, hwndCaret;
+        public RECT rcCaret;
+    }
+    [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint tid, ref GUITHREADINFO info);
+    [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);
+
+    // True once the dialog is the active window of its thread and the keyboard focus
+    // is on one of its controls: the dialog manager does this after WM_INITDIALOG,
+    // whose handlers reset the controls. Input written earlier is wiped.
+    public static bool DialogReady(IntPtr dlg)
+    {
+        uint pid;
+        GUITHREADINFO gi = new GUITHREADINFO();
+        gi.cbSize = (uint)Marshal.SizeOf(typeof(GUITHREADINFO));
+        return GetGUIThreadInfo(GetWindowThreadProcessId(dlg, out pid), ref gi) &&
+               gi.hwndActive == dlg && gi.hwndFocus != IntPtr.Zero && GetParent(gi.hwndFocus) == dlg;
+    }
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct ACTCTX
     {
@@ -336,7 +358,11 @@ function Wait-Dialog([string]$What) {
     $script:dlg = [IntPtr]::Zero
     Wait-Until { $script:dlg = [Smoke]::OwnedDialog($script:main); ($script:dlg -ne [IntPtr]::Zero) } $What 5
     Wait-Until { [Smoke]::IsWindowVisible($script:dlg) } "$What to become visible" 5
-    Start-Sleep -Milliseconds 250
+    # Initializing a dialog can take a moment on a cold session (input framework, theming).
+    if (-not (Wait-Soft { [Smoke]::DialogReady($script:dlg) } "$What to finish initializing" 10)) {
+        Start-Sleep -Milliseconds 1000
+    }
+    Start-Sleep -Milliseconds 150
 }
 
 # Set a control's text and make sure it stuck (retries if the dialog was still initializing).

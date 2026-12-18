@@ -334,12 +334,63 @@ static void update_icons(HWND hwnd)
 static HANDLE g_actctx = NULL;          /* 公共控件 v6 的激活上下文，进程存活期间保持激活 */
 static ULONG_PTR g_actctx_cookie = 0;
 
-/* 注册本程序用到的公共控件类（列表视图、工具提示）。
- *
- * 公共控件 v6 的依赖不在应用清单 #1 里，而是启动后在这里激活：这样即使系统解析不了
- * 并行程序集，进程也能启动。comctl32.dll 不能静态链接进来——否则加载器会在激活上下文
- * 之前就把 System32 下的旧版载入。 */
-static void init_common_controls(void)
+#ifdef _WIN64
+#define OUR_ARCH L"amd64"
+#else
+#define OUR_ARCH L"x86"
+#endif
+
+/* WinSxS 里的目录名：amd64_microsoft.windows.common-controls_<公钥令牌>_6.0.26100.33648_none_<哈希>
+ * 清单 #2 里写的是微软公布的令牌 6595b64190cc5063；有的系统版本给程序集换了签名令牌，
+ * 按清单激活会报 14001（找不到程序集）。这里从系统实际安装的目录名里读出令牌。 */
+static BOOL find_comctl6_token(wchar_t *token, size_t n)
+{
+    static const wchar_t prefix[] = OUR_ARCH L"_microsoft.windows.common-controls_";
+    wchar_t win[MAX_PATH], spec[MAX_PATH * 2];
+    UINT k = GetWindowsDirectoryW(win, COUNT_OF(win));
+    if (!k || k >= COUNT_OF(win)) return FALSE;
+    swprintf(spec, COUNT_OF(spec), L"%ls\\WinSxS\\%ls*", win, prefix);
+
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW(spec, &fd);
+    if (h == INVALID_HANDLE_VALUE) return FALSE;
+
+    /* 有多个 6.x 版本时取最高的 */
+    unsigned long long best = 0;
+    BOOL found = FALSE;
+    do {
+        const wchar_t *p = fd.cFileName + COUNT_OF(prefix) - 1;     /* 令牌开始的地方 */
+        unsigned long long v = 0, part = 0;
+        int digits = 0, ok = 1;
+        for (; *p && *p != L'_'; p++) {                              /* 16 位十六进制令牌 */
+            int d = (*p >= L'0' && *p <= L'9') ? *p - L'0'
+                   : (*p >= L'a' && *p <= L'f') ? *p - L'a' + 10
+                   : (*p >= L'A' && *p <= L'F') ? *p - L'A' + 10 : -1;
+            if (d < 0) { ok = 0; break; }
+            digits++;
+        }
+        if (!ok || digits != 16 || *p != L'_' || p[1] != L'6' || p[2] != L'.') continue;
+        for (p += 1; *p; p++) {                                      /* 版本号：点分十进制 */
+            if (*p >= L'0' && *p <= L'9') part = part * 10 + (unsigned)(*p - L'0');
+            else if (*p == L'_') break;
+            else if (*p == L'.') { v = v * 1000000 + part; part = 0; }
+            else { ok = 0; break; }
+        }
+        if (!ok) continue;
+        v = v * 1000000 + part;
+        if (!found || v > best) {
+            best = v;
+            found = TRUE;
+            wcsncpy(token, fd.cFileName + COUNT_OF(prefix) - 1, n - 1);
+            token[n - 1] = 0;
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+    return found;
+}
+
+/* 公共控件 v6 的激活上下文：先按嵌入的清单 #2；失败再按程序集名称（令牌取自系统）。 */
+static HANDLE create_comctl6_context(wchar_t *via, size_t via_n)
 {
     ACTCTXW act;
     memset(&act, 0, sizeof(act));
@@ -349,6 +400,41 @@ static void init_common_controls(void)
     act.lpResourceName = MAKEINTRESOURCEW(IDR_MANIFEST_COMCTL);
 
     HANDLE ctx = CreateActCtxW(&act);
+    if (ctx != INVALID_HANDLE_VALUE) {
+        wcsncpy(via, L"embedded manifest", via_n - 1);
+        via[via_n - 1] = 0;
+        return ctx;
+    }
+
+    wchar_t token[24];
+    if (find_comctl6_token(token, COUNT_OF(token))) {
+        wchar_t name[256];
+        swprintf(name, COUNT_OF(name),
+                 L"Microsoft.Windows.Common-Controls,type=\"win32\",version=\"6.0.0.0\","
+                 L"processorArchitecture=\"%ls\",publicKeyToken=\"%ls\"", OUR_ARCH, token);
+        memset(&act, 0, sizeof(act));
+        act.cbSize = sizeof(act);
+        act.dwFlags = ACTCTX_FLAG_SOURCE_IS_ASSEMBLYREF;
+        act.lpSource = name;
+        ctx = CreateActCtxW(&act);
+        if (ctx != INVALID_HANDLE_VALUE) {
+            swprintf(via, via_n, L"assembly name, token %ls", token);
+            return ctx;
+        }
+    }
+    via[0] = 0;
+    return INVALID_HANDLE_VALUE;
+}
+
+/* 注册本程序用到的公共控件类（列表视图、工具提示）。
+ *
+ * 公共控件 v6 的依赖不在应用清单 #1 里，而是启动后在这里激活：这样即使系统解析不了
+ * 并行程序集，进程也能启动。comctl32.dll 不能静态链接进来——否则加载器会在激活上下文
+ * 之前就把 System32 下的旧版载入。 */
+static void init_common_controls(void)
+{
+    wchar_t via[80] = L"";
+    HANDLE ctx = create_comctl6_context(via, COUNT_OF(via));
     DWORD ctx_err = (ctx == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
     if (ctx != INVALID_HANDLE_VALUE) {
         ULONG_PTR cookie;
@@ -374,9 +460,11 @@ static void init_common_controls(void)
     if (g_log) {
         wchar_t mod[MAX_PATH] = L"";
         if (comctl) GetModuleFileNameW(comctl, mod, MAX_PATH);
-        char *m = w2u(mod);
-        trace("init: actctx=%s error=%lu comctl32=%s", g_actctx ? "ok" : "failed", ctx_err, m ? m : "?");
+        char *m = w2u(mod), *v = w2u(via);
+        trace("init: actctx=%s (%s) error=%lu comctl32=%s",
+              g_actctx ? "ok" : "failed", v ? v : "?", ctx_err, m ? m : "?");
         free(m);
+        free(v);
     }
 }
 
