@@ -54,3 +54,27 @@ jobs:
             SimpleTodo.exe#SimpleTodo.exe \
             --title "SimpleTodo $GITHUB_REF_NAME" \
             --notes "Windows x64 版本，下载后直接运行，无需安装。"
+
+  smoke:
+    name: Windows 真机冒烟测试
+    runs-on: windows-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: SimpleTodo-windows-x64
+          path: dist
+
+      - name: 运行冒烟测试（截图 + 数据文件校验）
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\smoke.ps1 -Exe dist\SimpleTodo.exe -ShotDir shots -RequireExit
+
+      - name: 上传冒烟测试截图
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-windows
+          path: shots
+          if-no-files-found: ignore

@@ -1,3 +1,43 @@
-// SimpleTodo 资源：程序图标 + 清单（启用视觉样式 / DPI 感知）
-1 ICON "assets/icon.ico"
-1 24 "src/app.manifest"
+// SimpleTodo 资源：程序图标、应用清单、对话框
+//
+// 两份清单由构建脚本从 src/*.manifest.in 生成（替换处理器架构），放在 -I 指定的输出目录。
+// 本文件是 UTF-8：code_page(65001) 让资源编译器按 UTF-8 读取中文。
+#pragma code_page(65001)
+
+#include "resdefs.h"
+#include "resource.h"
+
+IDI_APP ICON "assets/icon.ico"
+
+IDR_MANIFEST_APP    24 "app.manifest"
+IDR_MANIFEST_COMCTL 24 "comctl6.manifest"
+
+// 添加 / 编辑任务：一个输入框 + 确定 / 取消。标题和按钮文字在运行时设置。
+IDD_ADD DIALOGEX 0, 0, 236, 52
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "新的任务"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "待办内容：", IDC_ADD_LABEL, 8, 13, 44, 8
+    EDITTEXT        IDC_ADD_EDIT, 56, 10, 174, 14, ES_AUTOHSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "添加", IDOK, 124, 31, 52, 14
+    PUSHBUTTON      "取消", IDCANCEL, 180, 31, 52, 14
+END
+
+// 任务详情：标题、详细描述、资料链接列表、添加文件 / 文件夹、保存 / 取消
+IDD_DETAIL DIALOGEX 0, 0, 300, 224
+STYLE DS_MODALFRAME | DS_SHELLFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "任务详情"
+FONT 8, "MS Shell Dlg", 400, 0, 0x1
+BEGIN
+    LTEXT           "（任务）", IDC_HDR, 7, 7, 286, 8, SS_ENDELLIPSIS
+    LTEXT           "详细描述：", IDC_LABEL, 7, 20, 60, 8
+    EDITTEXT        IDC_DESC_EDIT, 7, 31, 286, 86, ES_MULTILINE | ES_AUTOVSCROLL |
+                    ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "资料链接（单击打开，右键可移除）：", IDC_LABEL, 7, 122, 286, 8
+    CONTROL         "", IDC_LINKVIEW, "SimpleTodoLinkView", WS_VSCROLL | WS_BORDER, 7, 133, 286, 72
+    PUSHBUTTON      "添加文件…", IDC_BTN_ADDFILE, 7, 208, 62, 14, WS_TABSTOP
+    PUSHBUTTON      "添加文件夹…", IDC_BTN_ADDFOLDER, 73, 208, 68, 14, WS_TABSTOP
+    DEFPUSHBUTTON   "保存", IDOK, 193, 208, 50, 14
+    PUSHBUTTON      "取消", IDCANCEL, 247, 208, 50, 14
+END

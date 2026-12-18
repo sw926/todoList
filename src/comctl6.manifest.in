@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- Common-Controls v6 (visual styles) dependency, embedded as RT_MANIFEST #2.
+     It is deliberately NOT part of the application manifest (#1): when the
+     loader cannot resolve this assembly it refuses to start the process at all.
+     The app activates this manifest at run time with CreateActCtx and falls
+     back to the in-box comctl32 if activation fails (plain look, same features).
+     Keep this file ASCII-only. @ARCH@ is replaced by the build (amd64 / x86). -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="1.0.0.0" processorArchitecture="@ARCH@" name="SimpleTodo.ComCtl6" type="win32"/>
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
+        version="6.0.0.0" publicKeyToken="6595b64190cc5063"
+        processorArchitecture="@ARCH@" language="*"/>
+    </dependentAssembly>
+  </dependency>
+</assembly>

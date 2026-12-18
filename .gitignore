@@ -1,7 +1,12 @@
 # 构建产物
 build/
+dist/
 SimpleTodo.exe
 *.o
+*.res.o
+# 由 src/*.manifest.in 生成
+app.manifest
+comctl6.manifest
 
 # 运行时产生的临时文件
 *.tmp
@@ -10,3 +15,6 @@ SimpleTodo.exe
 # 系统
 .DS_Store
 Thumbs.db
+
+# 本地打包的压缩包不入库
+*.zip
