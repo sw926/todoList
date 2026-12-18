@@ -6,8 +6,7 @@
 #   make test                   数据层单元测试（原生 cc）
 #   make clean
 #
-# ARCH 是写进应用清单的处理器架构（amd64 / x86），必须与目标位数一致：
-# Windows 加载器按它在并行程序集缓存里找公共控件，找不到程序就无法启动。
+# ARCH 是写进两份清单的处理器架构（amd64 / x86），必须与目标位数一致。
 
 ifeq ($(origin CROSS),undefined)
 CROSS := $(shell command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 && echo x86_64-w64-mingw32-)
@@ -19,21 +18,22 @@ OUTDIR  := $(patsubst %/,%,$(dir $(OUT)))
 CC      := $(CROSS)gcc
 WINDRES := $(CROSS)windres
 CFLAGS  := -O2 -Wall -Wextra -std=c11 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -D_WIN32_IE=0x0A00
-LIBS    := -lcomctl32 -lgdi32 -lshell32 -lole32 -luxtheme -luuid
+LIBS    := -lgdi32 -lshell32 -lole32 -luxtheme -luuid
 LDFLAGS := -mwindows -municode -static -static-libgcc -s
 
 RES := $(OUT:.exe=.res.o)
-MAN := $(OUTDIR)/app.manifest
+MANS := $(OUTDIR)/app.manifest $(OUTDIR)/comctl6.manifest
 
 .PHONY: all test clean
 
 all: $(OUT)
 
-$(MAN): src/app.manifest.in
+# 清单模板里的 @ARCH@ 按目标架构替换
+$(OUTDIR)/%.manifest: src/%.manifest.in
 	@mkdir -p $(OUTDIR)
 	sed -e 's/@ARCH@/$(ARCH)/' $< > $@
 
-$(RES): src/res.rc src/app.manifest.in assets/icon.ico | $(MAN)
+$(RES): src/res.rc src/resource.h src/resdefs.h $(MANS) assets/icon.ico
 	@mkdir -p $(OUTDIR)
 	$(WINDRES) -I $(OUTDIR) -O coff -o $@ src/res.rc
 
@@ -48,4 +48,4 @@ build/test_store: tests/test_store.c src/store.c src/store.h
 	cc -Isrc -std=c11 -Wall -Wextra tests/test_store.c src/store.c -o $@
 
 clean:
-	rm -rf build dist SimpleTodo.exe SimpleTodo.res.o app.manifest res.o
+	rm -rf build dist SimpleTodo.exe SimpleTodo.res.o app.manifest comctl6.manifest res.o

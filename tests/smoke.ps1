@@ -1,7 +1,7 @@
 # tests/smoke.ps1 -- SimpleTodo GUI smoke test on a real Windows desktop session.
 #
 # Drives SimpleTodo.exe through its real UI (window messages, no mocks) and
-# verifies each step against both the UI state and %APPDATA%\SimpleTodo\todo.md.
+# verifies each step against both the UI state and the data file (todo.md).
 # A screenshot is written to -ShotDir at every step so the run can be reviewed.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests\smoke.ps1 -Exe SimpleTodo.exe [-RequireExit]
@@ -24,8 +24,13 @@ $Exe = (Resolve-Path $Exe).Path
 $ShotDir = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $ShotDir))
 New-Item -ItemType Directory -Force -Path $ShotDir | Out-Null
 
-$DataDir = Join-Path $env:APPDATA 'SimpleTodo'
+# The data directory deliberately contains a space and non-ASCII characters
+# (U+5192 U+70DF), like %APPDATA% under a Chinese user name: the whole file
+# layer must cope with UTF-8 paths. SIMPLETODO_DATA_DIR redirects the app there.
+$DataDir = Join-Path $env:TEMP ('SimpleTodo ' + [char]0x5192 + [char]0x70DF + ' data')
+$env:SIMPLETODO_DATA_DIR = $DataDir
 $DataFile = Join-Path $DataDir 'todo.md'
+Write-Host "data directory: $DataDir"
 $script:checks = 0
 $script:proc = $null
 $script:main = [IntPtr]::Zero

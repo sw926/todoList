@@ -69,7 +69,7 @@ jobs:
 
       - name: 运行冒烟测试（截图 + 数据文件校验）
         shell: cmd
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\smoke.ps1 -Exe dist\SimpleTodo.exe -ShotDir shots
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tests\smoke.ps1 -Exe dist\SimpleTodo.exe -ShotDir shots -RequireExit
 
       - name: 上传冒烟测试截图
         if: always()
