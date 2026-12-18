@@ -53,12 +53,16 @@ public static class Smoke
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SetWindowTextW")]
-    public static extern bool SetWindowText(IntPtr h, string text);
+    // SetWindowText only updates the window manager's copy of the text when the
+    // window belongs to another process; the control itself never sees it. For a
+    // control in another process WM_SETTEXT must be sent directly (the system
+    // marshals it), and its real content read back with WM_GETTEXT.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
+    public static extern IntPtr SendMessageText(IntPtr h, uint msg, IntPtr wp, string lp, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW", SetLastError = true)]
+    public static extern IntPtr SendMessageRead(IntPtr h, uint msg, IntPtr wp, StringBuilder lp, uint flags, uint timeout, out IntPtr result);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowTextW")]
-    public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -91,10 +95,17 @@ public static class Smoke
         return l == IntPtr.Zero ? -1 : (int)SendMessage(l, 0x1004, IntPtr.Zero, IntPtr.Zero);
     }
 
-    public static string TextOf(IntPtr h)
+    public static bool SetControlText(IntPtr h, string text)
+    {
+        IntPtr result;
+        return SendMessageText(h, 0x000C, IntPtr.Zero, text, 0x0002, 5000, out result) != IntPtr.Zero;
+    }
+
+    public static string ControlText(IntPtr h)
     {
         StringBuilder sb = new StringBuilder(4096);
-        GetWindowText(h, sb, sb.Capacity);
+        IntPtr result;
+        SendMessageRead(h, 0x000D, (IntPtr)sb.Capacity, sb, 0x0002, 5000, out result);
         return sb.ToString();
     }
 
@@ -368,11 +379,11 @@ function Wait-Dialog([string]$What) {
 # Set a control's text and make sure it stuck (retries if the dialog was still initializing).
 function Set-Text([IntPtr]$Control, [string]$Text, [string]$What) {
     for ($i = 0; $i -lt 20; $i++) {
-        [Smoke]::SetWindowText($Control, $Text) | Out-Null
+        [void][Smoke]::SetControlText($Control, $Text)
         Start-Sleep -Milliseconds 100
-        if ([Smoke]::TextOf($Control) -eq $Text) { return }
+        if ([Smoke]::ControlText($Control) -eq $Text) { return }
     }
-    Fail "$What did not keep its text (read back '$([Smoke]::TextOf($Control))')"
+    Fail "$What did not keep its text (read back '$([Smoke]::ControlText($Control))')"
 }
 
 # Informational: whether this machine can activate the Common-Controls v6 manifest.
@@ -380,8 +391,8 @@ function Set-Text([IntPtr]$Control, [string]$Text, [string]$What) {
 function Show-ActCtxInfo {
     try {
         $err = [Smoke]::TryActCtx($Exe, 2)
-        if ($err -eq 0) { Write-Host 'activation context for manifest #2 (Common-Controls v6): OK (themed controls)' }
-        else { Write-Host ('activation context for manifest #2 (Common-Controls v6): FAILED, Win32 error {0} (0x{0:X8}); the app uses the in-box comctl32' -f $err) }
+        if ($err -eq 0) { Write-Host 'activation context for manifest #2 (Common-Controls v6): OK' }
+        else { Write-Host ('activation context for manifest #2 (Common-Controls v6): FAILED, Win32 error {0} (0x{0:X8})' -f $err) }
         $sx = @(Get-ChildItem (Join-Path $env:windir 'WinSxS') -Filter '*common-controls*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
         if ($sx.Count) { $sx | ForEach-Object { Write-Host "WinSxS: $_" } } else { Write-Host 'WinSxS: no *common-controls* entries' }
     } catch { Write-Host "activation context probe skipped: $_" }
@@ -518,6 +529,8 @@ try {
     Check ($n -eq 2) "2 seeded tasks are listed (found $n)"
     Report-Memory 'after start'
     Show-ActCtxInfo
+    # What the app decided: which comctl32 it got, and through which activation path.
+    if (Test-Path $LogFile) { Get-Content $LogFile | Where-Object { $_ -match '^(start|init|data file|comctl6):' } | ForEach-Object { Write-Host "app: $_" } }
     Shot $script:main '01-start.png'
 
     # ------------------------------------------------------------ 2. add

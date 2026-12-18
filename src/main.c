@@ -370,6 +370,7 @@ static BOOL find_comctl6_token(wchar_t *token, size_t n)
             digits++;
         }
         if (!ok || digits != 16 || *p != L'_' || p[1] != L'6' || p[2] != L'.') continue;
+        const wchar_t *start = p - 16;
         for (p += 1; *p; p++) {                                      /* 版本号：点分十进制 */
             if (*p >= L'0' && *p <= L'9') part = part * 10 + (unsigned)(*p - L'0');
             else if (*p == L'_') break;
@@ -381,7 +382,7 @@ static BOOL find_comctl6_token(wchar_t *token, size_t n)
         if (!found || v > best) {
             best = v;
             found = TRUE;
-            wcsncpy(token, fd.cFileName + COUNT_OF(prefix) - 1, n - 1);
+            wcsncpy(token, start, n - 1);                           /* 只要 16 位令牌 */
             token[n - 1] = 0;
         }
     } while (FindNextFileW(h, &fd));
@@ -406,7 +407,7 @@ static HANDLE create_comctl6_context(wchar_t *via, size_t via_n)
         return ctx;
     }
 
-    wchar_t token[24];
+    wchar_t token[17] = L"";
     if (find_comctl6_token(token, COUNT_OF(token))) {
         wchar_t name[256];
         swprintf(name, COUNT_OF(name),
@@ -421,6 +422,10 @@ static HANDLE create_comctl6_context(wchar_t *via, size_t via_n)
             swprintf(via, via_n, L"assembly name, token %ls", token);
             return ctx;
         }
+        trace("comctl6: token %ls found, but activation by assembly name failed with error %lu",
+              token, GetLastError());
+    } else {
+        trace("comctl6: no %ls Common-Controls 6.x assembly found in WinSxS", OUR_ARCH);
     }
     via[0] = 0;
     return INVALID_HANDLE_VALUE;
