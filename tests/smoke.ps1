@@ -31,6 +31,9 @@ $DataDir = Join-Path $env:TEMP ('SimpleTodo ' + [char]0x5192 + [char]0x70DF + ' 
 $env:SIMPLETODO_DATA_DIR = $DataDir
 $DataFile = Join-Path $DataDir 'todo.md'
 Write-Host "data directory: $DataDir"
+# Optional trace of what the app does, written by the app itself.
+$LogFile = Join-Path $ShotDir 'simpletodo.log'
+$env:SIMPLETODO_LOG = $LogFile
 $script:checks = 0
 $script:proc = $null
 $script:main = [IntPtr]::Zero
@@ -617,6 +620,7 @@ finally {
     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     if ($linkRoot -and (Test-Path $linkRoot)) { Remove-Item -Recurse -Force $linkRoot -ErrorAction SilentlyContinue }
     if (Test-Path $DataFile) { Copy-Item $DataFile (Join-Path $ShotDir 'todo.md') -Force }
+    if (Test-Path $LogFile) { Write-Host '--- simpletodo.log ---'; Get-Content $LogFile | ForEach-Object { Write-Host $_ } }
 }
 
 if ($script:checks -gt 0) {

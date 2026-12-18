@@ -29,6 +29,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <stdio.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -117,6 +118,30 @@ static BOOL g_file_known;
 static UINT g_msg_taskbar_created;
 static wchar_t g_dlgtext[MAX_TEXT];        /* 添加 / 编辑对话框的文本 */
 static BOOL g_dlg_editing;
+
+/* ---------- 排查日志 ---------- */
+
+/* 设置环境变量 SIMPLETODO_LOG=<文件路径> 时，把关键步骤追加写进去（UTF-8，每行一条）。
+ * 不设置时什么都不做。 */
+static FILE *g_log;
+
+static void trace(const char *fmt, ...)
+{
+    if (!g_log) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(g_log, fmt, ap);
+    fputc('\n', g_log);
+    fflush(g_log);
+    va_end(ap);
+}
+
+static void trace_open(void)
+{
+    wchar_t path[1024];
+    DWORD n = GetEnvironmentVariableW(L"SIMPLETODO_LOG", path, COUNT_OF(path));
+    if (n > 0 && n < COUNT_OF(path)) g_log = _wfopen(path, L"a");
+}
 
 /* ---------- 小工具 ---------- */
 
@@ -324,12 +349,14 @@ static void init_common_controls(void)
     act.lpResourceName = MAKEINTRESOURCEW(IDR_MANIFEST_COMCTL);
 
     HANDLE ctx = CreateActCtxW(&act);
+    DWORD ctx_err = (ctx == INVALID_HANDLE_VALUE) ? GetLastError() : 0;
     if (ctx != INVALID_HANDLE_VALUE) {
         ULONG_PTR cookie;
         if (ActivateActCtx(ctx, &cookie)) {
             g_actctx = ctx;
             g_actctx_cookie = cookie;
         } else {
+            ctx_err = GetLastError();
             ReleaseActCtx(ctx);
         }
     }
@@ -343,6 +370,13 @@ static void init_common_controls(void)
         init = (BOOL (WINAPI *)(const INITCOMMONCONTROLSEX *))(void (*)(void))
                GetProcAddress(comctl, "InitCommonControlsEx");
         if (init) init(&icc);
+    }
+    if (g_log) {
+        wchar_t mod[MAX_PATH] = L"";
+        if (comctl) GetModuleFileNameW(comctl, mod, MAX_PATH);
+        char *m = w2u(mod);
+        trace("init: actctx=%s error=%lu comctl32=%s", g_actctx ? "ok" : "failed", ctx_err, m ? m : "?");
+        free(m);
     }
 }
 
@@ -757,12 +791,15 @@ static INT_PTR CALLBACK AddDlgProc(HWND h, UINT m, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (LOWORD(wp) == IDOK) {
             GetDlgItemTextW(h, IDC_ADD_EDIT, g_dlgtext, MAX_TEXT);
+            trace("add dialog OK: length %d", (int)wcslen(g_dlgtext));
             trim_ws(g_dlgtext);
+            trace("add dialog OK: length %d after trimming", (int)wcslen(g_dlgtext));
             EndDialog(h, IDOK);
             return TRUE;
         }
         if (LOWORD(wp) == IDCANCEL) {
             g_dlgtext[0] = 0;
+            trace("add dialog cancelled");
             EndDialog(h, IDCANCEL);
             return TRUE;
         }
@@ -781,6 +818,7 @@ static BOOL prompt_text(BOOL editing, const wchar_t *init, wchar_t *out)
     g_modal++;
     INT_PTR r = DialogBoxParamW(g_hi, MAKEINTRESOURCEW(IDD_ADD), g_main, AddDlgProc, 0);
     g_modal--;
+    trace("prompt: result %lld, text length %d", (long long)r, (int)wcslen(g_dlgtext));
 
     if (r != IDOK || !g_dlgtext[0]) return FALSE;
     wcscpy(out, g_dlgtext);
@@ -940,8 +978,9 @@ static void insert_list_item(int i)
     it.stateMask = LVIS_STATEIMAGEMASK;
     it.state = INDEXTOSTATEIMAGEMASK(g_store.items[i].done ? 2 : 1);
     it.pszText = text ? text : (wchar_t *)L"";
-    ListView_InsertItem(g_list, &it);
+    int at = ListView_InsertItem(g_list, &it);
     free(text);
+    if (at < 0) trace("insert of item %d failed", i);
 }
 
 static void update_empty_state(void)
@@ -1024,7 +1063,9 @@ static int do_save(int quiet)
         Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
 
-    if (store_save(&g_store, g_data_path, g_pos) == 0) {
+    int rc = store_save(&g_store, g_data_path, g_pos);
+    trace("save: %d items -> %d", g_store.n, rc);
+    if (rc == 0) {
         remember_file_state();
         g_save_failed = FALSE;
         return 0;
@@ -1051,7 +1092,9 @@ static void reload_if_changed(void)
 
     Store fresh;
     int pos[POS_N];
-    if (store_load(&fresh, g_data_path, pos) != 0) return;   /* 读不出来：保持现状 */
+    int rc = store_load(&fresh, g_data_path, pos);
+    trace("reload after external change: %d", rc);
+    if (rc != 0) return;   /* 读不出来：保持现状 */
 
     int sel = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
     store_free(&g_store);
@@ -1687,9 +1730,15 @@ int APIENTRY wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show)
     (void)prev;
     (void)show;
     g_hi = hi;
+    trace_open();
     g_sys_dpi = system_dpi();
     g_dpi = g_sys_dpi;
     load_system_font();
+    if (g_log) {
+        char *face = w2u(g_font_face);
+        trace("start: system dpi %u, font %dpt %s", g_sys_dpi, g_font_pt, face ? face : "?");
+        free(face);
+    }
 
     /* 单实例：再次启动时只是通知已有的实例 */
     HANDLE mutex = CreateMutexW(NULL, TRUE, MUTEX_NAME);
@@ -1731,6 +1780,11 @@ int APIENTRY wWinMain(HINSTANCE hi, HINSTANCE prev, PWSTR cmd, int show)
 
     build_data_paths();
     load_store();
+    if (g_log) {
+        char *path = w2u(g_data_path_w);
+        trace("data file: %s (%d items, readonly %d)", path ? path : "(none)", g_store.n, g_readonly);
+        free(path);
+    }
 
     int x = CW_USEDEFAULT, y = CW_USEDEFAULT, w = px(DEF_WIN_W), h = px(DEF_WIN_H);
     if (g_placed) {
