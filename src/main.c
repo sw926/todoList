@@ -1352,7 +1352,7 @@ static BOOL on_create(HWND hwnd)
                               WS_CHILD | SS_CENTER | SS_CENTERIMAGE,
                               0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_EMPTY, g_hi, NULL);
     g_hint = CreateWindowExW(0, L"STATIC", L"双击任务添加详情 · 关闭后驻留托盘",
-                             WS_CHILD | SS_RIGHT | SS_ENDELLIPSIS,
+                             WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_ENDELLIPSIS,
                              0, 0, 0, 0, hwnd, (HMENU)(INT_PTR)IDC_HINT, g_hi, NULL);
     if (!g_list || !g_btn_add || !g_empty || !g_hint) {
         MessageBoxW(NULL, L"界面创建失败（公共控件不可用），程序即将退出。", APP_TITLE, MB_OK | MB_ICONERROR);

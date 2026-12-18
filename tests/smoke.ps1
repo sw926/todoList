@@ -54,6 +54,8 @@ public static class Smoke
     public static extern bool SetWindowText(IntPtr h, string text);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetClassNameW")]
     public static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "GetWindowTextW")]
+    public static extern int GetWindowText(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, uint msg, IntPtr wp, IntPtr lp);
     [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
@@ -84,6 +86,47 @@ public static class Smoke
     {
         IntPtr l = ListWnd;
         return l == IntPtr.Zero ? -1 : (int)SendMessage(l, 0x1004, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    public static string TextOf(IntPtr h)
+    {
+        StringBuilder sb = new StringBuilder(4096);
+        GetWindowText(h, sb, sb.Capacity);
+        return sb.ToString();
+    }
+
+    // LM_COUNT, the link list's own message (no pointers involved): tells whether the
+    // detail dialog has finished loading its links.
+    public static int LinkCount(IntPtr dlg)
+    {
+        IntPtr lv = GetDlgItem(dlg, 2303);
+        return lv == IntPtr.Zero ? -1 : (int)SendMessage(lv, 0x0403, IntPtr.Zero, IntPtr.Zero);
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct ACTCTX
+    {
+        public uint cbSize; public uint dwFlags;
+        public string lpSource; public ushort wProcessorArchitecture; public ushort wLangId;
+        public string lpAssemblyDirectory; public IntPtr lpResourceName;
+        public string lpApplicationName; public IntPtr hModule;
+    }
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    public static extern IntPtr CreateActCtx(ref ACTCTX act);
+    [DllImport("kernel32.dll")] public static extern void ReleaseActCtx(IntPtr h);
+
+    // What the app gets when it activates manifest #2 at run time: 0, or the Win32 error.
+    public static int TryActCtx(string exe, ushort resourceId)
+    {
+        ACTCTX act = new ACTCTX();
+        act.cbSize = (uint)Marshal.SizeOf(typeof(ACTCTX));
+        act.dwFlags = 0x00000008;               // ACTCTX_FLAG_RESOURCE_NAME_VALID
+        act.lpSource = exe;
+        act.lpResourceName = (IntPtr)resourceId;
+        IntPtr h = CreateActCtx(ref act);
+        if (h == (IntPtr)(-1)) return Marshal.GetLastWin32Error();
+        ReleaseActCtx(h);
+        return 0;
     }
 
     // 2 = checked, 1 = unchecked, 0 = no state image
@@ -283,6 +326,38 @@ function Wait-Soft([scriptblock]$Condition, [string]$What, [int]$Seconds = 20) {
     return $false
 }
 
+# Wait for a dialog owned by the main window. The dialog window exists before it is
+# initialized (WM_INITDIALOG), and initialization resets its controls, so nothing may be
+# typed into it until it is on screen.
+function Wait-Dialog([string]$What) {
+    $script:dlg = [IntPtr]::Zero
+    Wait-Until { $script:dlg = [Smoke]::OwnedDialog($script:main); ($script:dlg -ne [IntPtr]::Zero) } $What 5
+    Wait-Until { [Smoke]::IsWindowVisible($script:dlg) } "$What to become visible" 5
+    Start-Sleep -Milliseconds 250
+}
+
+# Set a control's text and make sure it stuck (retries if the dialog was still initializing).
+function Set-Text([IntPtr]$Control, [string]$Text, [string]$What) {
+    for ($i = 0; $i -lt 20; $i++) {
+        [Smoke]::SetWindowText($Control, $Text) | Out-Null
+        Start-Sleep -Milliseconds 100
+        if ([Smoke]::TextOf($Control) -eq $Text) { return }
+    }
+    Fail "$What did not keep its text (read back '$([Smoke]::TextOf($Control))')"
+}
+
+# Informational: whether this machine can activate the Common-Controls v6 manifest.
+# The app activates it at run time and falls back to the in-box comctl32 when it fails.
+function Show-ActCtxInfo {
+    try {
+        $err = [Smoke]::TryActCtx($Exe, 2)
+        if ($err -eq 0) { Write-Host 'activation context for manifest #2 (Common-Controls v6): OK (themed controls)' }
+        else { Write-Host ('activation context for manifest #2 (Common-Controls v6): FAILED, Win32 error {0} (0x{0:X8}); the app uses the in-box comctl32' -f $err) }
+        $sx = @(Get-ChildItem (Join-Path $env:windir 'WinSxS') -Filter '*common-controls*' -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+        if ($sx.Count) { $sx | ForEach-Object { Write-Host "WinSxS: $_" } } else { Write-Host 'WinSxS: no *common-controls* entries' }
+    } catch { Write-Host "activation context probe skipped: $_" }
+}
+
 function Shot([IntPtr]$Handle, [string]$Name) {
     Start-Sleep -Milliseconds 300
     if ($Handle -ne [IntPtr]::Zero) { [Smoke]::Shot($Handle, (Join-Path $ShotDir $Name)) }
@@ -357,20 +432,21 @@ function Add-Task([string]$Text) {
     $btn = [Smoke]::GetDlgItem($script:main, 1002)
     if ($btn -eq [IntPtr]::Zero) { Fail 'add button (id 1002) not found' }
     [Smoke]::PostMessage($script:main, 0x0111, [IntPtr]1002, $btn) | Out-Null
-    $script:dlg = [IntPtr]::Zero
-    Wait-Until { $script:dlg = [Smoke]::OwnedDialog($script:main); ($script:dlg -ne [IntPtr]::Zero) } 'add dialog' 5
+    $before = [Smoke]::ItemCount()
+    Wait-Dialog 'add dialog'
     $edit = [Smoke]::GetDlgItem($script:dlg, 2201)
     if ($edit -eq [IntPtr]::Zero) { Fail 'add dialog has no edit control (id 2201)' }
-    [Smoke]::SetWindowText($edit, $Text) | Out-Null
+    Set-Text $edit $Text 'the add dialog input'
     [Smoke]::PostMessage($script:dlg, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
     Wait-Until { -not [Smoke]::IsWindow($script:dlg) } 'add dialog to close' 5
+    Wait-Until { [Smoke]::ItemCount() -gt $before } 'the new task to appear in the list' 5
 }
 
 function Open-Detail([int]$Index) {
     $p = Label-Point $Index
     [Smoke]::DoubleClick([Smoke]::ListWnd, $p[0], $p[1])
-    $script:dlg = [IntPtr]::Zero
-    Wait-Until { $script:dlg = [Smoke]::OwnedDialog($script:main); ($script:dlg -ne [IntPtr]::Zero) } 'detail dialog' 5
+    Wait-Dialog 'detail dialog'
+    Wait-Until { ([Smoke]::LinkCount($script:dlg) -gt 0) } 'the detail dialog to list its links' 5
 }
 
 # Ask the running instance to quit; returns $true when it exited by itself.
@@ -412,6 +488,7 @@ try {
     $n = [Smoke]::ItemCount()
     Check ($n -eq 2) "2 seeded tasks are listed (found $n)"
     Report-Memory 'after start'
+    Show-ActCtxInfo
     Shot $script:main '01-start.png'
 
     # ------------------------------------------------------------ 2. add
@@ -460,7 +537,7 @@ try {
 
     $desc = [Smoke]::GetDlgItem($script:dlg, 2302)
     if ($desc -eq [IntPtr]::Zero) { Fail 'detail dialog has no description box (id 2302)' }
-    [Smoke]::SetWindowText($desc, "Line one`r`nLine two") | Out-Null
+    Set-Text $desc "Line one`r`nLine two" 'the description box'
     Shot $script:dlg '05-detail-filled.png'
     [Smoke]::PostMessage($script:dlg, 0x0111, [IntPtr]1, [IntPtr]::Zero) | Out-Null
     Wait-Until { -not [Smoke]::IsWindow($script:dlg) } 'detail dialog to close' 5
@@ -494,8 +571,7 @@ try {
     Write-Host '--- 6. delete item 4 (Delete key + confirmation) ---'
     Select-Item 4
     [Smoke]::Key([Smoke]::ListWnd, 0x2E)
-    $script:dlg = [IntPtr]::Zero
-    Wait-Until { $script:dlg = [Smoke]::OwnedDialog($script:main); ($script:dlg -ne [IntPtr]::Zero) } 'delete confirmation' 5
+    Wait-Dialog 'delete confirmation'
     Shot $script:dlg '08-confirm-delete.png'
     [Smoke]::PostMessage($script:dlg, 0x0111, [IntPtr]6, [IntPtr]::Zero) | Out-Null
     Wait-Until { -not [Smoke]::IsWindow($script:dlg) } 'confirmation to close' 5
