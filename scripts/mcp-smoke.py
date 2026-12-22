@@ -91,7 +91,7 @@ try:
         "capabilities": {},
         "clientInfo": {"name": "smoke", "version": "0"},
     })
-    check("initialize 返回 serverInfo", r["result"]["serverInfo"]["name"] == "todo2", str(r)[:200])
+    check("initialize 返回 serverInfo", r["result"]["serverInfo"]["name"] == "todolist", str(r)[:200])
     send("notifications/initialized", notification=True)
 
     tools = call("tools/list")["result"]["tools"]
@@ -154,7 +154,7 @@ try:
     check("uncheck_todo 取消勾选", not t["checked"] and t["checkedAt"] is None)
 
     # 落盘校验(macOS 数据目录在 $HOME/Library/Application Support)
-    data_path = os.path.join(HOME, "Library", "Application Support", "todo2", "todos.json")
+    data_path = os.path.join(HOME, "Library", "Application Support", "todolist", "todos.json")
     check("todos.json 落盘", os.path.exists(data_path), data_path)
     if os.path.exists(data_path):
         with open(data_path) as f:

@@ -36,11 +36,11 @@ pub fn run() {
         .manage(Store::new())
         .setup(|app| {
             let show = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出 Todo2", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "退出 TodoList", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &quit])?;
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().expect("缺少应用图标").clone())
-                .tooltip("Todo2 待办")
+                .tooltip("TodoList 待办")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| match event.id.as_ref() {

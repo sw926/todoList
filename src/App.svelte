@@ -97,17 +97,23 @@
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    dropTarget = {
+    const next = {
       day: g.day,
       index: e.clientY < rect.top + rect.height / 2 ? i : i + 1,
     };
+    // 仅在落点真正变化时更新,避免 dragover 高频重渲染
+    if (!dropTarget || dropTarget.day !== next.day || dropTarget.index !== next.index) {
+      dropTarget = next;
+    }
   }
 
   function headerDragOver(e: DragEvent, g: Group) {
     if (!dragId) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    dropTarget = { day: g.day, index: 0 };
+    if (!dropTarget || dropTarget.day !== g.day || dropTarget.index !== 0) {
+      dropTarget = { day: g.day, index: 0 };
+    }
   }
 
   function listDragOver(e: DragEvent) {

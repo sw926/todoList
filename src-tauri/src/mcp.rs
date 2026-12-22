@@ -1,4 +1,4 @@
-//! MCP server(rmcp 3.x stdio):`todo2 mcp` 子命令启动,供 agent 调用。
+//! MCP server(rmcp 3.x stdio):`TodoList mcp` 子命令启动,供 agent 调用。
 //!
 //! 与 GUI 进程共享同一份 Store(JSON + 文件锁),GUI 侧的文件监听会
 //! 实时感知这里的变更。工具集刻意**不提供任何删除操作** —— 待办只能
@@ -428,9 +428,9 @@ impl ServerHandler for TodoMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_instructions(
-                "Todo2 待办清单。待办不可删除,只能勾选完成或隐藏;提醒到期后 GUI 会弹系统通知并置顶在首页。",
+                "TodoList 待办清单。待办不可删除,只能勾选完成或隐藏;提醒到期后 GUI 会弹系统通知并置顶在首页。",
             )
-            .with_server_info(Implementation::new("todo2", env!("CARGO_PKG_VERSION")))
+            .with_server_info(Implementation::new("todolist", env!("CARGO_PKG_VERSION")))
     }
 }
 

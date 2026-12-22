@@ -15,11 +15,22 @@ use fd_lock::RwLock;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// 数据目录:Windows 为 %APPDATA%\todo2,macOS 开发环境为 ~/Library/Application Support/todo2
+/// 数据目录:Windows 为 %APPDATA%\todolist,macOS 开发环境为 ~/Library/Application Support/todolist
 pub fn data_dir() -> PathBuf {
     dirs::data_dir()
-        .unwrap_or_else(|| std::env::temp_dir().join("todo2"))
-        .join("todo2")
+        .unwrap_or_else(|| std::env::temp_dir().join("todolist"))
+        .join("todolist")
+}
+
+/// 应用更名(Todo2 → TodoList)后的旧数据目录迁移:同级目录改名,数据无损
+fn migrate_legacy_dir(new_dir: &std::path::Path) {
+    if new_dir.exists() || !new_dir.parent().map(|p| p.is_dir()).unwrap_or(false) {
+        return;
+    }
+    let legacy = new_dir.with_file_name("todo2");
+    if legacy.is_dir() {
+        let _ = fs::rename(&legacy, new_dir);
+    }
 }
 
 // ---------- 数据模型 ----------
@@ -203,6 +214,7 @@ impl Store {
     }
 
     pub fn at(dir: PathBuf) -> Store {
+        migrate_legacy_dir(&dir);
         let _ = fs::create_dir_all(&dir);
         let _ = fs::create_dir_all(dir.join("images"));
         let store = Store { dir };
@@ -394,6 +406,24 @@ pub fn order_top_of(d: &AppData, day: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_migrate_legacy_dir() {
+        let base = std::env::temp_dir().join(format!("todo2-dir-{}", Uuid::now_v7()));
+        let legacy = base.join("todo2");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(
+            legacy.join("todos.json"),
+            r#"{"todos":[],"settings":{"closeToTray":true,"autostart":false}}"#,
+        )
+        .unwrap();
+        let new_dir = base.join("todolist");
+        let store = Store::at(new_dir.clone());
+        assert!(new_dir.is_dir());
+        assert!(!legacy.exists(), "旧目录应已改名");
+        assert_eq!(store.read().unwrap().todos.len(), 0);
+        std::fs::remove_dir_all(base).ok();
+    }
 
     #[test]
     fn test_parse_time() {

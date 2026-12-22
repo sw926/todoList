@@ -71,6 +71,9 @@
       onclick={toggleCheck}></button>
     <button class="title-wrap" onclick={() => (store.expandedId = expanded ? null : todo.id)}>
       <span class="title">{todo.title}</span>
+      {#if todo.description}
+        <span class="desc-preview">{todo.description}</span>
+      {/if}
       <span class="meta">
         创建 {fmtTime(todo.createdAt)} · 编辑 {fmtTime(todo.lastEditedAt)}{todo.checkedAt
           ? ` · 完成 ${fmtTime(todo.checkedAt)}`

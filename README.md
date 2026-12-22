@@ -1,4 +1,4 @@
-# Todo2
+# TodoList
 
 面向 Windows 的低占用待办事项应用(Tauri 2:Rust + WebView2,常驻内存约 20~40MB)。同时提供 MCP server,可让 agent 直接增删改查你的待办与提醒。
 
@@ -16,8 +16,8 @@
 
 ## 数据位置
 
-- Windows:`%APPDATA%\todo2\todos.json`(+ `images\` 目录)
-- macOS(开发环境):`~/Library/Application Support/todo2/`
+- Windows:`%APPDATA%\todolist\todos.json`(+ `images\` 目录;旧版 todo2 目录会自动改名迁移)
+- macOS(开发环境):`~/Library/Application Support/todolist/`
 
 数据为单 JSON 文件,GUI 与 MCP 进程通过文件锁 + 原子写共享同一份数据。
 
@@ -33,8 +33,8 @@ pnpm tauri build   # 产出安装包 + 便携版 exe
 
 产物:
 
-- 安装包:`src-tauri/target/release/bundle/nsis/Todo2_*_x64-setup.exe`
-- 便携版:`src-tauri/target/release/todo2.exe`(免安装,可直接运行)
+- 安装包:`src-tauri/target/release/bundle/nsis/TodoList_*_x64-setup.exe`
+- 便携版:`src-tauri/target/release/TodoList.exe`(免安装,可直接运行)
 
 push 到 main 分支会触发 GitHub Actions 出 Windows artifact;打 `v*` tag 自动发 Release。
 
@@ -46,7 +46,7 @@ push 到 main 分支会触发 GitHub Actions 出 Windows artifact;打 `v*` tag �
 {
   "mcpServers": {
     "todo2": {
-      "command": "C:\\path\\to\\Todo2\\todo2.exe",
+      "command": "C:\\path\\to\\TodoList.exe",
       "args": ["mcp"]
     }
   }

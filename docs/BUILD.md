@@ -1,4 +1,4 @@
-# Todo2 构建指南(Windows)
+# TodoList 构建指南(Windows)
 
 ## 前置要求
 
@@ -21,10 +21,10 @@ pnpm tauri build
 
 | 文件 | 说明 |
 | --- | --- |
-| `src-tauri\target\release\bundle\nsis\Todo2_0.1.0_x64-setup.exe` | NSIS 安装包 |
-| `src-tauri\target\release\todo2.exe` | 便携版单文件,免安装可直接运行 |
+| `src-tauri\target\release\bundle\nsis\TodoList_0.1.0_x64-setup.exe` | NSIS 安装包 |
+| `src-tauri\target\release\TodoList.exe` | 便携版单文件,免安装可直接运行 |
 
-两个产物都内置同一个可执行文件;安装版会注册开始菜单/卸载项,便携版适合放在任意目录(如 `C:\Tools\Todo2`)。
+两个产物都内置同一个可执行文件(应用名 TodoList);安装版会注册开始菜单/卸载项,便携版适合放在任意目录(如 `C:\Tools\TodoList`)。
 
 ## 开发调试
 
