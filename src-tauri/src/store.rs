@@ -83,6 +83,12 @@ pub struct Todo {
     pub created_at: DateTime<Local>,
     pub last_edited_at: DateTime<Local>,
     pub reminders: Vec<Reminder>,
+    /// 列表分组所在天(YYYY-MM-DD),默认取创建日;跨天拖动会更新
+    #[serde(default)]
+    pub sort_day: String,
+    /// 组内排序值,越小越靠前;勾选/隐藏不影响此值
+    #[serde(default)]
+    pub order: f64,
 }
 
 impl Todo {
@@ -100,6 +106,8 @@ impl Todo {
             created_at: now,
             last_edited_at: now,
             reminders: vec![],
+            sort_day: now.date_naive().format("%Y-%m-%d").to_string(),
+            order: 0.0,
         }
     }
 
@@ -180,6 +188,7 @@ impl Store {
         if !store.data_path().exists() {
             let _ = store.write_data(&AppData::default());
         }
+        store.migrate();
         store
     }
 
@@ -264,6 +273,44 @@ impl Store {
         }
         Ok(self.images_dir().join(file))
     }
+
+    /// 旧数据迁移:为缺少 sortDay/order 的待办补齐分组与组内顺序。
+    /// 组内顺序沿用旧列表视觉 —— 创建时间新的在前;只在有缺失时写盘。
+    fn migrate(&self) {
+        let needs = match self.read() {
+            Ok(d) => d.todos.iter().any(|t| t.sort_day.is_empty()),
+            Err(_) => false,
+        };
+        if !needs {
+            return;
+        }
+        let _ = self.mutate(|d| {
+            for t in &mut d.todos {
+                if t.sort_day.is_empty() {
+                    t.sort_day = t.created_at.date_naive().format("%Y-%m-%d").to_string();
+                }
+            }
+            let mut days: Vec<String> =
+                d.todos.iter().map(|t| t.sort_day.clone()).collect();
+            days.sort();
+            days.dedup();
+            for day in days {
+                let mut members: Vec<usize> = d
+                    .todos
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| t.sort_day == day)
+                    .map(|(i, _)| i)
+                    .collect();
+                // 创建时间新的在前,对应更小的 order
+                members.sort_by(|&a, &b| d.todos[b].created_at.cmp(&d.todos[a].created_at));
+                for (order, idx) in members.iter().enumerate() {
+                    d.todos[*idx].order = order as f64;
+                }
+            }
+            Ok(())
+        });
+    }
 }
 
 /// 不加锁的写(供已持锁的上下文使用)
@@ -302,6 +349,26 @@ pub fn fmt_time(t: &DateTime<Local>) -> String {
     t.format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// 校验 sort_day 形如 YYYY-MM-DD
+pub fn valid_day(s: &str) -> bool {
+    chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()
+}
+
+/// 计算某天组内「插到最顶」的 order 值(比现有最小值再小 1)
+pub fn order_top_of(d: &AppData, day: &str) -> f64 {
+    let min = d
+        .todos
+        .iter()
+        .filter(|t| t.sort_day == day)
+        .map(|t| t.order)
+        .fold(f64::INFINITY, f64::min);
+    if min.is_finite() {
+        min - 1.0
+    } else {
+        0.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -328,6 +395,33 @@ mod tests {
         assert_eq!(data.todos.len(), 1);
         assert_eq!(data.todos[0].title, "测试");
         assert_eq!(data.todos[0].created_at, todo.created_at);
+        assert!(!data.todos[0].sort_day.is_empty());
+        std::fs::remove_dir_all(dir).ok();
+    }
+
+    #[test]
+    fn test_migrate_fills_sort_fields() {
+        let dir = std::env::temp_dir().join(format!("todo2-mig-{}", Uuid::now_v7()));
+        fs::create_dir_all(&dir).unwrap();
+        // 模拟不含 sortDay/order 的旧版本数据
+        fs::write(
+            dir.join("todos.json"),
+            r#"{"todos":[{"id":"1","title":"旧A","description":"","images":[],"actions":[],
+            "checked":false,"checkedAt":null,"hidden":false,
+            "createdAt":"2026-01-01T10:00:00+08:00","lastEditedAt":"2026-01-01T10:00:00+08:00",
+            "reminders":[]},{"id":"2","title":"旧B","description":"","images":[],"actions":[],
+            "checked":false,"checkedAt":null,"hidden":false,
+            "createdAt":"2026-01-01T12:00:00+08:00","lastEditedAt":"2026-01-01T12:00:00+08:00",
+            "reminders":[]}],"settings":{"closeToTray":true,"autostart":false}}"#,
+        )
+        .unwrap();
+        let store = Store::at(dir.clone());
+        let data = store.read().unwrap();
+        assert_eq!(data.todos[0].sort_day, "2026-01-01");
+        assert_eq!(data.todos[1].sort_day, "2026-01-01");
+        // 创建晚的(旧B)排前面 → order 更小
+        assert_eq!(data.todos[1].order, 0.0); // 旧B 12:00
+        assert_eq!(data.todos[0].order, 1.0); // 旧A 10:00
         std::fs::remove_dir_all(dir).ok();
     }
 }

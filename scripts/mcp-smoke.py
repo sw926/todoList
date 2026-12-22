@@ -112,6 +112,7 @@ try:
     check("add_todo 返回新待办", todo and todo["title"] == "冒烟测试条目")
     check("add_todo 时间戳齐全", todo and all(
         todo.get(k) for k in ("createdAt", "lastEditedAt")))
+    check("add_todo 分组字段就绪", todo and bool(todo.get("sortDay")) and isinstance(todo.get("order"), (int, float)), str(todo)[:200])
     check("add_todo 附带操作创建成功", todo and todo["actions"][0]["value"] == "https://example.com")
     tid = todo["id"]
 

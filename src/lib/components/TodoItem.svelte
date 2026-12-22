@@ -5,7 +5,27 @@
   import { fmtTime } from "../util";
   import DetailPanel from "./DetailPanel.svelte";
 
-  let { todo }: { todo: Todo } = $props();
+  let {
+    todo,
+    draggable = false,
+    dragging = false,
+    dropAbove = false,
+    dropBelow = false,
+    ondragstart,
+    ondragover,
+    ondrop,
+    ondragend,
+  }: {
+    todo: Todo;
+    draggable?: boolean;
+    dragging?: boolean;
+    dropAbove?: boolean;
+    dropBelow?: boolean;
+    ondragstart?: (e: DragEvent) => void;
+    ondragover?: (e: DragEvent) => void;
+    ondrop?: (e: DragEvent) => void;
+    ondragend?: (e: DragEvent) => void;
+  } = $props();
 
   const expanded = $derived(store.expandedId === todo.id);
   const hasPinned = $derived(todo.reminders.some((r) => r.pinned));
@@ -28,7 +48,21 @@
   }
 </script>
 
-<section class={{ "todo-item": true, checked: todo.checked }} id="todo-{todo.id}">
+<section
+  class={{
+    "todo-item": true,
+    checked: todo.checked,
+    dragging,
+    "drop-above": dropAbove,
+    "drop-below": dropBelow,
+  }}
+  id="todo-{todo.id}"
+  {draggable}
+  {ondragstart}
+  {ondragover}
+  {ondrop}
+  {ondragend}
+>
   <div class="row">
     <button
       class={{ checkbox: true, done: todo.checked }}

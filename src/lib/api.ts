@@ -10,6 +10,8 @@ export const api = {
     invoke<Todo>("update_todo", { id, ...patch }),
   setChecked: (id: string, checked: boolean) => invoke<Todo>("set_checked", { id, checked }),
   setHidden: (id: string, hidden: boolean) => invoke<Todo>("set_hidden", { id, hidden }),
+  reorderTodo: (id: string, sortDay: string, order: number) =>
+    invoke<Todo>("reorder_todo", { id, sortDay, order }),
 
   addReminder: (id: string, time: string) => invoke<Todo>("add_reminder", { id, time }),
   removeReminder: (id: string, reminderId: string) =>
@@ -23,8 +25,6 @@ export const api = {
     invoke<Todo>("remove_action", { id, actionId }),
   runAction: (id: string, actionId: string) => invoke<void>("run_action", { id, actionId }),
 
-  importImage: (todoId: string, path: string) =>
-    invoke<TodoImage>("import_image", { todoId, path }),
   pickImage: (todoId: string) => invoke<TodoImage | null>("pick_image", { todoId }),
   pasteImage: (todoId: string) => invoke<TodoImage | null>("paste_image", { todoId }),
   getImageData: (file: string) => invoke<string>("get_image_data", { file }),

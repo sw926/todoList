@@ -19,7 +19,8 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::store::{
-    find_todo_mut, fmt_time, parse_time, ActionKind, Reminder, SpecialAction, Store, Todo,
+    find_todo_mut, fmt_time, order_top_of, parse_time, ActionKind, Reminder, SpecialAction, Store,
+    Todo,
 };
 
 // ---------- 工具入参结构(字段 doc 注释会成为 JSON Schema 描述) ----------
@@ -161,6 +162,7 @@ impl TodoMcp {
                     "title": t.title,
                     "checked": t.checked,
                     "hidden": t.hidden,
+                    "sortDay": t.sort_day,
                     "createdAt": fmt_time(&t.created_at),
                     "lastEditedAt": fmt_time(&t.last_edited_at),
                     "checkedAt": t.checked_at.as_ref().map(fmt_time),
@@ -227,13 +229,17 @@ impl TodoMcp {
         todo.actions.append(&mut parsed_actions);
         let created = todo.clone();
         let t = created;
-        self.store
+        let out = self
+            .store
             .mutate(move |d| {
-                d.todos.push(t);
-                Ok(())
+                // 与 GUI 一致:新待办插到今天分组的最顶部
+                let mut t = t;
+                t.order = order_top_of(d, &t.sort_day);
+                d.todos.push(t.clone());
+                Ok(t)
             })
             .map_err(err)?;
-        ok_json(&todo)
+        ok_json(&out)
     }
 
     #[tool(description = "更新待办的标题和/或描述")]

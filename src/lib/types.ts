@@ -32,6 +32,10 @@ export interface Todo {
   createdAt: string;
   lastEditedAt: string;
   reminders: Reminder[];
+  /** 分组所在天 YYYY-MM-DD(跨天拖动会改变) */
+  sortDay: string;
+  /** 组内排序值,越小越靠前 */
+  order: number;
 }
 
 export interface Settings {

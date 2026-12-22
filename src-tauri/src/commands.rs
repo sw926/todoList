@@ -14,8 +14,8 @@ use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
 
 use crate::store::{
-    find_todo_mut, parse_time, ActionKind, AppData, Reminder, Settings, SpecialAction, Store,
-    Todo, TodoImage,
+    find_todo_mut, order_top_of, parse_time, valid_day, ActionKind, AppData, Reminder, Settings,
+    SpecialAction, Store, Todo, TodoImage,
 };
 
 fn now() -> chrono::DateTime<Local> {
@@ -51,11 +51,14 @@ pub fn add_todo(
     }
     let todo = Todo::new(title, description.unwrap_or_default());
     let t = todo.clone();
-    store.mutate(move |d| {
-        d.todos.push(t);
-        Ok(())
+    let created = store.mutate(move |d| {
+        // 新待办插到今天分组的最顶部
+        let mut t = t;
+        t.order = order_top_of(d, &t.sort_day);
+        d.todos.push(t.clone());
+        Ok(t)
     })?;
-    Ok(todo)
+    Ok(created)
 }
 
 #[tauri::command]
@@ -106,6 +109,29 @@ pub fn set_hidden(store: State<Store>, id: String, hidden: bool) -> Result<Todo,
     store.mutate(move |d| {
         let t = find_todo_mut(d, &id2)?;
         t.hidden = hidden;
+        Ok(t.clone())
+    })
+}
+
+/// 拖动排序:设定分组天与组内 order(与勾选/隐藏无关,不更新编辑时间)
+#[tauri::command]
+pub fn reorder_todo(
+    store: State<Store>,
+    id: String,
+    sort_day: String,
+    order: f64,
+) -> Result<Todo, String> {
+    if !valid_day(&sort_day) {
+        return Err(format!("非法的日期分组: {sort_day}(应为 YYYY-MM-DD)"));
+    }
+    if !order.is_finite() {
+        return Err("非法的排序值".into());
+    }
+    let id2 = id.clone();
+    store.mutate(move |d| {
+        let t = find_todo_mut(d, &id2)?;
+        t.sort_day = sort_day;
+        t.order = order;
         Ok(t.clone())
     })
 }
@@ -322,12 +348,6 @@ fn import_image_from_path(store: &Store, todo_id: &str, src: PathBuf) -> Result<
         Ok(todo.clone())
     })?;
     Ok(image)
-}
-
-/// 从拖拽 / 文件路径导入图片
-#[tauri::command]
-pub fn import_image(store: State<Store>, todo_id: String, path: String) -> Result<TodoImage, String> {
-    import_image_from_path(&store, &todo_id, PathBuf::from(path))
 }
 
 /// 弹出文件选择器并导入

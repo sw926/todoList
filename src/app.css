@@ -186,12 +186,63 @@ nav button.active {
   gap: 8px;
 }
 
+.day-sep {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 10px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+
+.day-sep:first-child {
+  margin-top: 0;
+}
+
+.day-sep::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+  align-self: center;
+}
+
+.day-sep .day-count {
+  font-size: 11px;
+  font-weight: 400;
+  color: #9ca3af;
+}
+
+.day-sep.drag-over {
+  color: var(--accent);
+}
+
+.day-sep.drag-over::after {
+  background: var(--accent);
+}
+
 .todo-item {
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: var(--shadow);
   overflow: hidden;
+}
+
+.todo-item.dragging {
+  opacity: 0.4;
+}
+
+.todo-item.drop-above {
+  border-top: 2px solid var(--accent);
+  margin-top: -1px;
+}
+
+.todo-item.drop-below {
+  border-bottom: 2px solid var(--accent);
+  margin-bottom: -1px;
 }
 
 .todo-item .row {
@@ -351,6 +402,54 @@ nav button.active {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 18px;
+}
+
+.desc-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.desc-row .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.desc-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.add-desc {
+  align-self: flex-start;
+  color: var(--muted);
+}
+
+.add-desc:hover {
+  color: var(--accent);
+}
+
+.link-text {
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.link-text:hover {
+  text-decoration: underline;
+}
+
+.add-bar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .images {

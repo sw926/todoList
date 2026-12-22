@@ -1,12 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { api } from "./lib/api";
   import { store } from "./lib/store.svelte";
+  import { dayLabel } from "./lib/util";
   import PinnedBar from "./lib/components/PinnedBar.svelte";
   import TodoItem from "./lib/components/TodoItem.svelte";
   import ImageViewer from "./lib/components/ImageViewer.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
+  import type { Todo } from "./lib/types";
 
   let newTitle = $state("");
 
@@ -22,13 +23,25 @@
           t.description.toLowerCase().includes(q),
       );
     }
-    const copy = [...list];
-    copy.sort((a, b) =>
-      store.tab === "active"
-        ? Number(a.checked) - Number(b.checked) || b.createdAt.localeCompare(a.createdAt)
-        : b.createdAt.localeCompare(a.createdAt),
-    );
-    return copy;
+    return list;
+  });
+
+  type Group = { day: string; label: string; items: Todo[] };
+  // 按天分组(天倒序,今天在最上);组内按 order 升序,勾选/隐藏不影响顺序
+  const groups = $derived.by(() => {
+    const byDay = new Map<string, Todo[]>();
+    for (const t of shown) {
+      const arr = byDay.get(t.sortDay) ?? [];
+      arr.push(t);
+      byDay.set(t.sortDay, arr);
+    }
+    const gs: Group[] = [];
+    for (const [day, items] of byDay) {
+      items.sort((a, b) => a.order - b.order);
+      gs.push({ day, label: dayLabel(day), items });
+    }
+    gs.sort((a, b) => b.day.localeCompare(a.day));
+    return gs;
   });
 
   const activeCount = $derived(
@@ -44,27 +57,84 @@
     try {
       const todo = await api.addTodo(title);
       store.add(todo);
-      // 新建后直接展开详情,方便补充描述/提醒
+      // 新建后直接展开详情,方便补充内容
       store.expandedId = todo.id;
     } catch (err) {
       store.showError(err);
     }
   }
 
+  // ---------- 拖动排序(支持跨天) ----------
+
+  let dragId = $state<string | null>(null);
+  /** 落点:{day, index} = 插到该组 items[index] 之前;index=0 为组头,index=length 为组尾 */
+  let dropTarget = $state<{ day: string; index: number } | null>(null);
+  const canDrag = $derived(store.search.trim() === "");
+
+  function itemDragStart(e: DragEvent, g: Group, i: number) {
+    dragId = g.items[i].id;
+    e.dataTransfer?.setData("text/plain", dragId);
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  }
+
+  function itemDragOver(e: DragEvent, g: Group, i: number) {
+    if (!dragId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    dropTarget = {
+      day: g.day,
+      index: e.clientY < rect.top + rect.height / 2 ? i : i + 1,
+    };
+  }
+
+  function headerDragOver(e: DragEvent, g: Group) {
+    if (!dragId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    dropTarget = { day: g.day, index: 0 };
+  }
+
+  function listDragOver(e: DragEvent) {
+    if (dragId) e.preventDefault();
+  }
+
+  async function performDrop() {
+    const id = dragId;
+    const target = dropTarget;
+    dragId = null;
+    dropTarget = null;
+    if (!id || !target) return;
+    const g = groups.find((x) => x.day === target.day);
+    if (!g) return;
+    let order: number;
+    if (target.index <= 0) {
+      order = (g.items[0]?.order ?? 0) - 1;
+    } else if (target.index >= g.items.length) {
+      order = (g.items[g.items.length - 1]?.order ?? 0) + 1;
+    } else {
+      order = (g.items[target.index - 1].order + g.items[target.index].order) / 2;
+    }
+    // 本地即时更新,后端落盘后由 store-changed 再对齐
+    const local = store.data.todos.find((t) => t.id === id);
+    if (local) {
+      local.sortDay = target.day;
+      local.order = order;
+    }
+    try {
+      await api.reorderTodo(id, target.day, order);
+    } catch (err) {
+      store.showError(err);
+    }
+  }
+
+  function dragEnd() {
+    dragId = null;
+    dropTarget = null;
+  }
+
   onMount(() => {
     store.init();
-    // 拖拽图片文件到窗口 → 导入到当前展开的详情(手风琴保证只有一个展开)
-    getCurrentWebview().onDragDropEvent(async (ev) => {
-      if (ev.payload.type === "drop" && store.expandedId) {
-        for (const p of ev.payload.paths) {
-          try {
-            await api.importImage(store.expandedId, p);
-          } catch (err) {
-            store.showError(err);
-          }
-        }
-      }
-    });
   });
 </script>
 
@@ -105,16 +175,46 @@
     <button class="btn primary" type="submit">添加</button>
   </form>
 
-  <main class="todo-list">
+  <main
+    class="todo-list"
+    ondragover={listDragOver}
+    ondrop={(e) => {
+      e.preventDefault();
+      performDrop();
+    }}
+  >
     {#if !store.ready}
       <div class="empty">加载中…</div>
-    {:else if shown.length === 0}
+    {:else if groups.length === 0}
       <div class="empty">
         {store.tab === "hidden" ? "没有已隐藏的待办" : "没有待办,添加一个吧"}
       </div>
     {:else}
-      {#each shown as todo (todo.id)}
-        <TodoItem {todo} />
+      {#each groups as g (g.day)}
+        <div
+          class={{ "day-sep": true, "drag-over": dropTarget?.day === g.day && dropTarget.index === 0 }}
+          ondragover={(e) => headerDragOver(e, g)}
+        >
+          {g.label}<span class="day-count">{g.items.length} 项</span>
+        </div>
+        {#each g.items as todo, i (todo.id)}
+          <TodoItem
+            {todo}
+            draggable={canDrag}
+            dragging={dragId === todo.id}
+            dropAbove={dropTarget?.day === g.day && dropTarget.index === i}
+            dropBelow={dropTarget?.day === g.day &&
+              dropTarget.index === i + 1 &&
+              i === g.items.length - 1}
+            ondragstart={(e) => itemDragStart(e, g, i)}
+            ondragover={(e) => itemDragOver(e, g, i)}
+            ondrop={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              performDrop();
+            }}
+            ondragend={dragEnd} />
+        {/each}
       {/each}
     {/if}
   </main>
