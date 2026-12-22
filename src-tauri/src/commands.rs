@@ -25,12 +25,12 @@ fn now() -> chrono::DateTime<Local> {
 // ---------- 基础 ----------
 
 #[tauri::command]
-pub fn list_all(store: State<Store>) -> Result<AppData, String> {
+pub async fn list_all(store: State<'_, Store>) -> Result<AppData, String> {
     store.read()
 }
 
 #[tauri::command]
-pub fn get_meta(store: State<Store>) -> Result<serde_json::Value, String> {
+pub async fn get_meta(store: State<'_, Store>) -> Result<serde_json::Value, String> {
     Ok(serde_json::json!({
         "dataDir": store.dir().display().to_string(),
         "version": env!("CARGO_PKG_VERSION"),
@@ -40,8 +40,8 @@ pub fn get_meta(store: State<Store>) -> Result<serde_json::Value, String> {
 // ---------- 待办 CRUD(刻意不提供任何删除命令,只能隐藏) ----------
 
 #[tauri::command]
-pub fn add_todo(
-    store: State<Store>,
+pub async fn add_todo(
+    store: State<'_, Store>,
     title: String,
     description: Option<String>,
 ) -> Result<Todo, String> {
@@ -62,8 +62,8 @@ pub fn add_todo(
 }
 
 #[tauri::command]
-pub fn update_todo(
-    store: State<Store>,
+pub async fn update_todo(
+    store: State<'_, Store>,
     id: String,
     title: Option<String>,
     description: Option<String>,
@@ -92,7 +92,7 @@ pub fn update_todo(
 }
 
 #[tauri::command]
-pub fn set_checked(store: State<Store>, id: String, checked: bool) -> Result<Todo, String> {
+pub async fn set_checked(store: State<'_, Store>, id: String, checked: bool) -> Result<Todo, String> {
     let id2 = id.clone();
     store.mutate(move |d| {
         let t = find_todo_mut(d, &id2)?;
@@ -104,7 +104,7 @@ pub fn set_checked(store: State<Store>, id: String, checked: bool) -> Result<Tod
 
 /// 待办不可删除,只能隐藏 / 取消隐藏
 #[tauri::command]
-pub fn set_hidden(store: State<Store>, id: String, hidden: bool) -> Result<Todo, String> {
+pub async fn set_hidden(store: State<'_, Store>, id: String, hidden: bool) -> Result<Todo, String> {
     let id2 = id.clone();
     store.mutate(move |d| {
         let t = find_todo_mut(d, &id2)?;
@@ -115,8 +115,8 @@ pub fn set_hidden(store: State<Store>, id: String, hidden: bool) -> Result<Todo,
 
 /// 拖动排序:设定分组天与组内 order(与勾选/隐藏无关,不更新编辑时间)
 #[tauri::command]
-pub fn reorder_todo(
-    store: State<Store>,
+pub async fn reorder_todo(
+    store: State<'_, Store>,
     id: String,
     sort_day: String,
     order: f64,
@@ -139,8 +139,8 @@ pub fn reorder_todo(
 // ---------- 提醒 ----------
 
 #[tauri::command]
-pub fn add_reminder(
-    store: State<Store>,
+pub async fn add_reminder(
+    store: State<'_, Store>,
     id: String,
     time: String,
 ) -> Result<Todo, String> {
@@ -163,8 +163,8 @@ pub fn add_reminder(
 }
 
 #[tauri::command]
-pub fn remove_reminder(
-    store: State<Store>,
+pub async fn remove_reminder(
+    store: State<'_, Store>,
     id: String,
     reminder_id: String,
 ) -> Result<Todo, String> {
@@ -185,8 +185,8 @@ pub fn remove_reminder(
 
 /// 关闭置顶提醒(保留触发历史);reminder_id 为空时关闭该待办的全部置顶
 #[tauri::command]
-pub fn dismiss_pin(
-    store: State<Store>,
+pub async fn dismiss_pin(
+    store: State<'_, Store>,
     id: String,
     reminder_id: Option<String>,
 ) -> Result<Todo, String> {
@@ -206,8 +206,8 @@ pub fn dismiss_pin(
 // ---------- 特殊操作 ----------
 
 #[tauri::command]
-pub fn add_action(
-    store: State<Store>,
+pub async fn add_action(
+    store: State<'_, Store>,
     id: String,
     kind: ActionKind,
     value: String,
@@ -228,8 +228,8 @@ pub fn add_action(
 }
 
 #[tauri::command]
-pub fn remove_action(
-    store: State<Store>,
+pub async fn remove_action(
+    store: State<'_, Store>,
     id: String,
     action_id: String,
 ) -> Result<Todo, String> {
@@ -246,7 +246,7 @@ pub fn remove_action(
 }
 
 #[tauri::command]
-pub fn run_action(app: AppHandle, store: State<Store>, id: String, action_id: String) -> Result<(), String> {
+pub async fn run_action(app: AppHandle, store: State<'_, Store>, id: String, action_id: String) -> Result<(), String> {
     let action = {
         let data = store.read()?;
         let todo = data
@@ -352,9 +352,9 @@ fn import_image_from_path(store: &Store, todo_id: &str, src: PathBuf) -> Result<
 
 /// 弹出文件选择器并导入
 #[tauri::command]
-pub fn pick_image(
+pub async fn pick_image(
     app: AppHandle,
-    store: State<Store>,
+    store: State<'_, Store>,
     todo_id: String,
 ) -> Result<Option<TodoImage>, String> {
     let picked = app
@@ -371,7 +371,7 @@ pub fn pick_image(
 
 /// 读取剪贴板图片并导入
 #[tauri::command]
-pub fn paste_image(store: State<Store>, todo_id: String) -> Result<Option<TodoImage>, String> {
+pub async fn paste_image(store: State<'_, Store>, todo_id: String) -> Result<Option<TodoImage>, String> {
     let mut clipboard =
         arboard::Clipboard::new().map_err(|e| format!("无法访问剪贴板: {e}"))?;
     let img = clipboard
@@ -403,7 +403,7 @@ pub fn paste_image(store: State<Store>, todo_id: String) -> Result<Option<TodoIm
 
 /// 返回 data URL,前端直接 <img src> 展示
 #[tauri::command]
-pub fn get_image_data(store: State<Store>, file: String) -> Result<String, String> {
+pub async fn get_image_data(store: State<'_, Store>, file: String) -> Result<String, String> {
     let path = store.image_path(&file)?;
     let bytes = std::fs::read(&path).map_err(|e| format!("读取图片失败: {e}"))?;
     let mime = match path
@@ -424,9 +424,9 @@ pub fn get_image_data(store: State<Store>, file: String) -> Result<String, Strin
 // ---------- 设置 ----------
 
 #[tauri::command]
-pub fn update_settings(
+pub async fn update_settings(
     app: AppHandle,
-    store: State<Store>,
+    store: State<'_, Store>,
     close_to_tray: Option<bool>,
     autostart: Option<bool>,
 ) -> Result<Settings, String> {
