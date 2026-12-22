@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::store::{
     find_todo_mut, order_top_of, parse_time, valid_day, ActionKind, AppData, Reminder, Settings,
-    SpecialAction, Store, Todo, TodoImage,
+    SpecialAction, Store, Todo, TodoImage, TERMINAL_CHOICES,
 };
 
 fn now() -> chrono::DateTime<Local> {
@@ -279,18 +279,20 @@ pub async fn remove_action(
 
 #[tauri::command]
 pub async fn run_action(app: AppHandle, store: State<'_, Store>, id: String, action_id: String) -> Result<(), String> {
-    let action = {
+    let (action, terminal) = {
         let data = store.read()?;
         let todo = data
             .todos
             .iter()
             .find(|t| t.id == id)
             .ok_or_else(|| format!("未找到待办: {id}"))?;
-        todo.actions
+        let action = todo
+            .actions
             .iter()
             .find(|a| a.id == action_id)
             .cloned()
-            .ok_or_else(|| format!("未找到操作: {action_id}"))?
+            .ok_or_else(|| format!("未找到操作: {action_id}"))?;
+        (action, data.settings.terminal.clone())
     };
     match action.kind {
         ActionKind::OpenFolder | ActionKind::OpenFile => app
@@ -301,40 +303,63 @@ pub async fn run_action(app: AppHandle, store: State<'_, Store>, id: String, act
             .opener()
             .open_url(&action.value, None::<&str>)
             .map_err(|e| format!("打开链接失败: {e}")),
-        ActionKind::OpenTerminal => open_terminal(&action.value),
+        ActionKind::OpenTerminal => open_terminal(&action.value, &terminal),
     }
 }
 
-/// 在指定目录打开终端。Windows 优先使用 Windows Terminal,不存在则回退 cmd
-fn open_terminal(dir: &str) -> Result<(), String> {
+/// 在指定目录打开终端。terminal 取值见 store::TERMINAL_CHOICES:
+/// auto = Windows 优先 Windows Terminal 缺省回退 cmd,macOS 用 Terminal.app;
+/// wt / cmd / powershell 仅 Windows 生效,其他平台回落 auto
+fn open_terminal(dir: &str, terminal: &str) -> Result<(), String> {
     if !std::path::Path::new(dir).is_dir() {
         return Err(format!("目录不存在: {dir}"));
     }
-    terminal_impl(dir)
+    terminal_impl(dir, terminal)
 }
 
 #[cfg(target_os = "windows")]
-fn terminal_impl(dir: &str) -> Result<(), String> {
+fn terminal_impl(dir: &str, terminal: &str) -> Result<(), String> {
     use std::process::Command;
     let has_wt = Command::new("where")
         .arg("wt")
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
-    let r = if has_wt {
-        Command::new("cmd")
+    let choice = match terminal {
+        "wt" if !has_wt => {
+            return Err("未找到 Windows Terminal(wt.exe),请安装它或在设置中改用其他终端".into());
+        }
+        "wt" => "wt",
+        "cmd" => "cmd",
+        "powershell" => "powershell",
+        // auto 与未知值:有 wt 用 wt,否则 cmd
+        _ if has_wt => "wt",
+        _ => "cmd",
+    };
+    let r = match choice {
+        "wt" => Command::new("cmd")
             .args(["/C", "start", "Todo2", "wt", "-d", dir])
-            .spawn()
-    } else {
-        Command::new("cmd")
+            .spawn(),
+        "powershell" => Command::new("cmd")
+            .args([
+                "/C",
+                "start",
+                "Todo2",
+                "powershell",
+                "-NoExit",
+                "-Command",
+                &format!("Set-Location -LiteralPath '{}'", dir.replace('\'', "''")),
+            ])
+            .spawn(),
+        _ => Command::new("cmd")
             .args(["/C", "start", "Todo2", "cmd", "/K", &format!("cd /d {dir}")])
-            .spawn()
+            .spawn(),
     };
     r.map(|_| ()).map_err(|e| format!("打开终端失败: {e}"))
 }
 
 #[cfg(target_os = "macos")]
-fn terminal_impl(dir: &str) -> Result<(), String> {
+fn terminal_impl(dir: &str, _terminal: &str) -> Result<(), String> {
     std::process::Command::new("open")
         .args(["-a", "Terminal", dir])
         .spawn()
@@ -343,7 +368,7 @@ fn terminal_impl(dir: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn terminal_impl(dir: &str) -> Result<(), String> {
+fn terminal_impl(dir: &str, _terminal: &str) -> Result<(), String> {
     for term in ["x-terminal-emulator", "gnome-terminal", "konsole", "xterm"] {
         let r = std::process::Command::new(term)
             .arg("--working-directory")
@@ -462,6 +487,7 @@ pub async fn update_settings(
     close_to_tray: Option<bool>,
     autostart: Option<bool>,
     theme: Option<String>,
+    terminal: Option<String>,
 ) -> Result<Settings, String> {
     let settings = store.mutate(|d| {
         if let Some(v) = close_to_tray {
@@ -475,6 +501,15 @@ pub async fn update_settings(
                 return Err(format!("未知主题: {v}"));
             }
             d.settings.theme = v;
+        }
+        if let Some(v) = terminal {
+            if !TERMINAL_CHOICES.contains(&v.as_str()) {
+                return Err(format!(
+                    "未知终端: {v}(支持 {})",
+                    TERMINAL_CHOICES.join("/")
+                ));
+            }
+            d.settings.terminal = v;
         }
         Ok(d.settings.clone())
     })?;

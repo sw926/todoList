@@ -40,11 +40,35 @@
       store.showError(e);
     }
   }
+
+  async function setTerminal(v: string) {
+    try {
+      store.data.settings = await api.updateSettings({ terminal: v });
+    } catch (e) {
+      store.showError(e);
+    }
+  }
 </script>
 
 <div class="overlay" onclick={() => (store.settingsOpen = false)}>
   <div class="modal" onclick={(e) => e.stopPropagation()}>
     <h2>设置{version ? ` · v${version}` : ""}</h2>
+
+    <div class="setting-row">
+      <span class="col">
+        <b>终端程序</b>
+        <small>「在终端打开」操作使用的终端;wt / cmd / PowerShell 仅 Windows 生效</small>
+      </span>
+      <select
+        value={store.data.settings.terminal}
+        onchange={(e) => setTerminal(e.currentTarget.value)}
+      >
+        <option value="auto">自动(优先 Windows Terminal)</option>
+        <option value="wt">Windows Terminal</option>
+        <option value="cmd">命令提示符 (cmd)</option>
+        <option value="powershell">PowerShell</option>
+      </select>
+    </div>
 
     <label class="setting-row">
       <span class="col">

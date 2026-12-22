@@ -127,11 +127,21 @@ pub struct Settings {
     /// 界面主题: light / dark
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// 「在终端打开」使用的终端: auto / wt / cmd / powershell(后三项仅 Windows 生效)
+    #[serde(default = "default_terminal")]
+    pub terminal: String,
 }
 
 fn default_theme() -> String {
     "light".into()
 }
+
+fn default_terminal() -> String {
+    "auto".into()
+}
+
+/// 终端选项白名单,设置与校验共用
+pub const TERMINAL_CHOICES: [&str; 4] = ["auto", "wt", "cmd", "powershell"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -139,6 +149,7 @@ impl Default for Settings {
             close_to_tray: true,
             autostart: false,
             theme: default_theme(),
+            terminal: default_terminal(),
         }
     }
 }

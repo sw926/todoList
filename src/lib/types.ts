@@ -43,6 +43,8 @@ export interface Settings {
   autostart: boolean;
   /** light / dark */
   theme: string;
+  /** 「在终端打开」使用的终端: auto / wt / cmd / powershell */
+  terminal: string;
 }
 
 export interface AppData {

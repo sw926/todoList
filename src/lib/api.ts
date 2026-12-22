@@ -31,6 +31,10 @@ export const api = {
   pasteImage: (todoId: string) => invoke<TodoImage | null>("paste_image", { todoId }),
   getImageData: (file: string) => invoke<string>("get_image_data", { file }),
 
-  updateSettings: (patch: { closeToTray?: boolean; autostart?: boolean; theme?: string }) =>
-    invoke<Settings>("update_settings", patch),
+  updateSettings: (patch: {
+    closeToTray?: boolean;
+    autostart?: boolean;
+    theme?: string;
+    terminal?: string;
+  }) => invoke<Settings>("update_settings", patch),
 };

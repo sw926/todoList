@@ -5,7 +5,7 @@ import type { AppData, Todo } from "./types";
 class AppStore {
   data = $state<AppData>({
     todos: [],
-    settings: { closeToTray: true, autostart: false, theme: "light" },
+    settings: { closeToTray: true, autostart: false, theme: "light", terminal: "auto" },
   });
   ready = $state(false);
   /** 主列表 / 已隐藏 两个视图 */
