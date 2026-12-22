@@ -89,6 +89,7 @@ pub fn run() {
             commands::remove_reminder,
             commands::dismiss_pin,
             commands::add_action,
+            commands::pick_path_action,
             commands::remove_action,
             commands::run_action,
             commands::pick_image,

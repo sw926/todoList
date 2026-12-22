@@ -11,6 +11,21 @@
 
   let newTitle = $state("");
 
+  // 主题:跟随持久化设置,写入 <html data-theme>,CSS 变量整套切换
+  $effect(() => {
+    document.documentElement.dataset.theme =
+      store.data.settings.theme === "dark" ? "dark" : "light";
+  });
+
+  async function toggleTheme() {
+    const next = store.data.settings.theme === "dark" ? "light" : "dark";
+    try {
+      store.data.settings = await api.updateSettings({ theme: next });
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+
   const shown = $derived.by(() => {
     let list = store.data.todos.filter((t) =>
       store.tab === "hidden" ? t.hidden : !t.hidden,
@@ -165,6 +180,13 @@
       placeholder="搜索待办…"
       bind:value={store.search}
     />
+    <button
+      class="icon-btn"
+      title={store.data.settings.theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+      onclick={toggleTheme}
+    >
+      {store.data.settings.theme === "dark" ? "☀" : "🌙"}
+    </button>
     <button class="icon-btn" title="设置" onclick={() => (store.settingsOpen = true)}>⚙</button>
   </header>
 

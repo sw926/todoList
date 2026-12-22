@@ -3,7 +3,10 @@ import { api } from "./api";
 import type { AppData, Todo } from "./types";
 
 class AppStore {
-  data = $state<AppData>({ todos: [], settings: { closeToTray: true, autostart: false } });
+  data = $state<AppData>({
+    todos: [],
+    settings: { closeToTray: true, autostart: false, theme: "light" },
+  });
   ready = $state(false);
   /** 主列表 / 已隐藏 两个视图 */
   tab = $state<"active" | "hidden">("active");

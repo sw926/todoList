@@ -40,3 +40,10 @@ export const kindLabels: Record<string, string> = {
   openTerminal: "在终端打开",
   openLink: "打开链接",
 };
+
+export const kindIcons: Record<string, string> = {
+  openFolder: "📁",
+  openFile: "📄",
+  openTerminal: "💻",
+  openLink: "🔗",
+};

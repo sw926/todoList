@@ -227,6 +227,38 @@ pub async fn add_action(
     })
 }
 
+/// 通过系统选择器选一个文件夹/文件,并作为操作添加到待办。
+/// openFile 用文件选择器,openFolder/openTerminal 用文件夹选择器;
+/// async 命令跑在工作线程,blocking 选择器不会死锁主线程。
+#[tauri::command]
+pub async fn pick_path_action(
+    app: AppHandle,
+    store: State<'_, Store>,
+    todo_id: String,
+    kind: ActionKind,
+) -> Result<Option<Todo>, String> {
+    let picked = match kind {
+        ActionKind::OpenFile => app.dialog().file().blocking_pick_file(),
+        _ => app.dialog().file().blocking_pick_folder(),
+    };
+    let Some(path) = picked else { return Ok(None) };
+    let path = path.into_path().map_err(|e| format!("路径无效: {e}"))?;
+    let action = SpecialAction {
+        id: Uuid::now_v7().to_string(),
+        kind,
+        value: path.display().to_string(),
+    };
+    let todo_id2 = todo_id.clone();
+    let action2 = action.clone();
+    let out = store.mutate(move |d| {
+        let todo = find_todo_mut(d, &todo_id2)?;
+        todo.actions.push(action2);
+        todo.touch();
+        Ok(todo.clone())
+    })?;
+    Ok(Some(out))
+}
+
 #[tauri::command]
 pub async fn remove_action(
     store: State<'_, Store>,
@@ -429,6 +461,7 @@ pub async fn update_settings(
     store: State<'_, Store>,
     close_to_tray: Option<bool>,
     autostart: Option<bool>,
+    theme: Option<String>,
 ) -> Result<Settings, String> {
     let settings = store.mutate(|d| {
         if let Some(v) = close_to_tray {
@@ -436,6 +469,12 @@ pub async fn update_settings(
         }
         if let Some(v) = autostart {
             d.settings.autostart = v;
+        }
+        if let Some(v) = theme {
+            if v != "light" && v != "dark" {
+                return Err(format!("未知主题: {v}"));
+            }
+            d.settings.theme = v;
         }
         Ok(d.settings.clone())
     })?;

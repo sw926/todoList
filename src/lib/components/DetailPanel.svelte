@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Todo } from "../types";
+  import type { ActionKind, Todo } from "../types";
   import { api } from "../api";
   import { store } from "../store.svelte";
-  import { fmtTime, toLocalInputValue } from "../util";
+  import { fmtTime, kindIcons, kindLabels, toLocalInputValue } from "../util";
   import ImageThumb from "./ImageThumb.svelte";
 
   let { todo }: { todo: Todo } = $props();
@@ -53,6 +53,17 @@
     menuOpen = false;
     try {
       await api.pickImage(todo.id);
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+
+  /** 文件夹 / 文件 / 终端:弹系统选择器选定路径,并作为操作添加 */
+  async function addPath(kind: ActionKind) {
+    menuOpen = false;
+    try {
+      const t = await api.pickPathAction(todo.id, kind);
+      if (t) store.replace(t);
     } catch (e) {
       store.showError(e);
     }
@@ -174,11 +185,11 @@
 
   {#if todo.actions.length > 0}
     <div>
-      <h4>链接</h4>
+      <h4>操作</h4>
       {#each todo.actions as a (a.id)}
         <div class="item-row">
-          <span class="tag">{a.kind === "openLink" ? "链接" : a.kind}</span>
-          <button class="grow link-text" title="点击打开" onclick={() => openLink(a.id)}>
+          <span class="tag">{kindIcons[a.kind] ?? "•"} {kindLabels[a.kind] ?? a.kind}</span>
+          <button class="grow link-text" title="点击运行" onclick={() => openLink(a.id)}>
             {a.value}
           </button>
           <button class="icon-btn" title="移除" onclick={() => removeAction(a.id)}>✕</button>
@@ -217,6 +228,15 @@
         <button class="btn small" onclick={addImage}>图片…</button>
         <button class="btn small" onclick={() => startAdd("link")}>链接</button>
         <button class="btn small" onclick={() => startAdd("reminder")}>提醒</button>
+        <button class="btn small" title="添加后点击可打开该文件夹" onclick={() => addPath("openFolder")}>
+          文件夹…
+        </button>
+        <button class="btn small" title="添加后点击可用默认程序打开该文件" onclick={() => addPath("openFile")}>
+          文件…
+        </button>
+        <button class="btn small" title="添加后点击可在终端中打开该文件夹" onclick={() => addPath("openTerminal")}>
+          终端…
+        </button>
       {/if}
     {:else if addMode === "link"}
       <form class="inline-form" onsubmit={submitLink}>

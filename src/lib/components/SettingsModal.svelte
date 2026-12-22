@@ -32,11 +32,31 @@
       store.showError(e);
     }
   }
+
+  async function setTheme(v: boolean) {
+    try {
+      store.data.settings = await api.updateSettings({ theme: v ? "dark" : "light" });
+    } catch (e) {
+      store.showError(e);
+    }
+  }
 </script>
 
 <div class="overlay" onclick={() => (store.settingsOpen = false)}>
   <div class="modal" onclick={(e) => e.stopPropagation()}>
     <h2>设置{version ? ` · v${version}` : ""}</h2>
+
+    <label class="setting-row">
+      <span class="col">
+        <b>深色主题</b>
+        <small>界面在浅色与深色之间切换,即时生效并持久保存</small>
+      </span>
+      <input
+        type="checkbox"
+        checked={store.data.settings.theme === "dark"}
+        onchange={(e) => setTheme(e.currentTarget.checked)}
+      />
+    </label>
 
     <label class="setting-row">
       <span class="col">

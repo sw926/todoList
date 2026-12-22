@@ -21,6 +21,8 @@ export const api = {
 
   addAction: (id: string, kind: ActionKind, value: string) =>
     invoke<Todo>("add_action", { id, kind, value }),
+  pickPathAction: (todoId: string, kind: ActionKind) =>
+    invoke<Todo | null>("pick_path_action", { todoId, kind }),
   removeAction: (id: string, actionId: string) =>
     invoke<Todo>("remove_action", { id, actionId }),
   runAction: (id: string, actionId: string) => invoke<void>("run_action", { id, actionId }),
@@ -29,6 +31,6 @@ export const api = {
   pasteImage: (todoId: string) => invoke<TodoImage | null>("paste_image", { todoId }),
   getImageData: (file: string) => invoke<string>("get_image_data", { file }),
 
-  updateSettings: (patch: { closeToTray?: boolean; autostart?: boolean }) =>
+  updateSettings: (patch: { closeToTray?: boolean; autostart?: boolean; theme?: string }) =>
     invoke<Settings>("update_settings", patch),
 };

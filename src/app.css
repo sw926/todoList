@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --bg: #f4f5f7;
   --card: #ffffff;
   --border: #e3e5e8;
@@ -9,6 +10,37 @@
   --danger: #dc2626;
   --ok: #16a34a;
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.1);
+  /* 行悬浮 / 次级面板底色 */
+  --hover: #f6f7f9;
+  --panel: #fafbfc;
+  --pin-a: #fff7ed;
+  --pin-b: #ffedd5;
+  --pin-border: #fdba74;
+  --pin-border-hover: #fb923c;
+  --scroll: #d1d5db;
+  --scroll-hover: #9ca3af;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #14161a;
+  --card: #1f2126;
+  --border: #34373d;
+  --text: #e6e8eb;
+  --muted: #9aa0a8;
+  --accent: #3b82f6;
+  --accent-weak: #1d2b45;
+  --danger: #ef4444;
+  --ok: #22c55e;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --hover: #2a2d33;
+  --panel: #191b1f;
+  --pin-a: #33261a;
+  --pin-b: #2a2016;
+  --pin-border: #7a5222;
+  --pin-border-hover: #a06a2c;
+  --scroll: #34373d;
+  --scroll-hover: #4b5158;
 }
 
 * {
@@ -136,8 +168,8 @@ nav button.active {
 
 .pin-card {
   position: relative;
-  background: linear-gradient(135deg, #fff7ed, #ffedd5);
-  border: 1px solid #fdba74;
+  background: linear-gradient(135deg, var(--pin-a), var(--pin-b));
+  border: 1px solid var(--pin-border);
   border-radius: 10px;
   padding: 10px 40px 10px 14px;
   cursor: pointer;
@@ -145,7 +177,7 @@ nav button.active {
 }
 
 .pin-card:hover {
-  border-color: #fb923c;
+  border-color: var(--pin-border-hover);
 }
 
 .pin-title {
@@ -212,7 +244,8 @@ nav button.active {
 .day-sep .day-count {
   font-size: 11px;
   font-weight: 400;
-  color: #9ca3af;
+  color: var(--muted);
+  opacity: 0.7;
 }
 
 .day-sep.drag-over {
@@ -304,7 +337,7 @@ nav button.active {
 }
 
 .title-wrap:hover {
-  background: #f6f7f9;
+  background: var(--hover);
 }
 
 .title {
@@ -327,9 +360,9 @@ nav button.active {
 
 .pin-badge {
   font-size: 11px;
-  background: #fff7ed;
-  color: #c2410c;
-  border: 1px solid #fdba74;
+  background: var(--pin-a);
+  color: var(--muted);
+  border: 1px solid var(--pin-border);
   border-radius: 10px;
   padding: 1px 8px;
 }
@@ -351,7 +384,7 @@ nav button.active {
 }
 
 .ghost:hover {
-  background: #f0f1f3;
+  background: var(--hover);
   color: var(--text);
 }
 
@@ -378,7 +411,7 @@ nav button.active {
   display: flex;
   flex-direction: column;
   gap: 14px;
-  background: #fafbfc;
+  background: var(--panel);
 }
 
 .detail h4 {
@@ -464,7 +497,7 @@ nav button.active {
   height: 72px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--card);
   padding: 0;
   cursor: zoom-in;
   overflow: hidden;
@@ -662,7 +695,7 @@ select:focus {
   font-size: 12px;
   color: var(--muted);
   overflow-wrap: anywhere;
-  background: #f6f7f9;
+  background: var(--hover);
   padding: 8px 10px;
   border-radius: 8px;
 }
@@ -689,10 +722,10 @@ select:focus {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #d1d5db;
+  background: var(--scroll);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9ca3af;
+  background: var(--scroll-hover);
 }

@@ -41,6 +41,8 @@ export interface Todo {
 export interface Settings {
   closeToTray: boolean;
   autostart: boolean;
+  /** light / dark */
+  theme: string;
 }
 
 export interface AppData {

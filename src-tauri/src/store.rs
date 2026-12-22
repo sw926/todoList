@@ -124,11 +124,22 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// 开机自启
     pub autostart: bool,
+    /// 界面主题: light / dark
+    #[serde(default = "default_theme")]
+    pub theme: String,
+}
+
+fn default_theme() -> String {
+    "light".into()
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { close_to_tray: true, autostart: false }
+        Settings {
+            close_to_tray: true,
+            autostart: false,
+            theme: default_theme(),
+        }
     }
 }
 
