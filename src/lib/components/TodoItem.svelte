@@ -1,0 +1,69 @@
+<script lang="ts">
+  import type { Todo } from "../types";
+  import { api } from "../api";
+  import { store } from "../store.svelte";
+  import { fmtTime } from "../util";
+  import DetailPanel from "./DetailPanel.svelte";
+
+  let { todo }: { todo: Todo } = $props();
+
+  const expanded = $derived(store.expandedId === todo.id);
+  const hasPinned = $derived(todo.reminders.some((r) => r.pinned));
+
+  async function toggleCheck() {
+    try {
+      store.replace(await api.setChecked(todo.id, !todo.checked));
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+
+  async function setHidden(h: boolean) {
+    try {
+      store.replace(await api.setHidden(todo.id, h));
+      if (h) store.expandedId = null;
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+</script>
+
+<section class={{ "todo-item": true, checked: todo.checked }} id="todo-{todo.id}">
+  <div class="row">
+    <button
+      class={{ checkbox: true, done: todo.checked }}
+      aria-label={todo.checked ? "取消完成" : "标记完成"}
+      title={todo.checked ? `完成于 ${fmtTime(todo.checkedAt)}` : "标记完成"}
+      onclick={toggleCheck}></button>
+    <button class="title-wrap" onclick={() => (store.expandedId = expanded ? null : todo.id)}>
+      <span class="title">{todo.title}</span>
+      <span class="meta">
+        创建 {fmtTime(todo.createdAt)} · 编辑 {fmtTime(todo.lastEditedAt)}{todo.checkedAt
+          ? ` · 完成 ${fmtTime(todo.checkedAt)}`
+          : ""}
+      </span>
+    </button>
+    {#if hasPinned}<span class="pin-badge">置顶提醒</span>{/if}
+    <div class="ops">
+      {#if todo.checked && !todo.hidden}
+        <button class="ghost" title="从主列表隐藏(可在「已隐藏」中恢复)" onclick={() => setHidden(true)}>
+          隐藏
+        </button>
+      {:else if todo.hidden}
+        <button class="ghost" title="恢复到主列表" onclick={() => setHidden(false)}>
+          取消隐藏
+        </button>
+      {/if}
+      <button
+        class="chev"
+        aria-label={expanded ? "收起详情" : "展开详情"}
+        onclick={() => (store.expandedId = expanded ? null : todo.id)}
+      >
+        {expanded ? "▾" : "▸"}
+      </button>
+    </div>
+  </div>
+  {#if expanded}
+    <DetailPanel {todo} />
+  {/if}
+</section>

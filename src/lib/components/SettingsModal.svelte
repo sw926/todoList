@@ -1,0 +1,71 @@
+<script lang="ts">
+  import { api } from "../api";
+  import { store } from "../store.svelte";
+
+  let dataDir = $state("");
+  let version = $state("");
+
+  $effect(() => {
+    if (store.settingsOpen) {
+      api
+        .getMeta()
+        .then((m) => {
+          dataDir = m.dataDir;
+          version = m.version;
+        })
+        .catch((e) => store.showError(e));
+    }
+  });
+
+  async function setCloseToTray(v: boolean) {
+    try {
+      store.data.settings = await api.updateSettings({ closeToTray: v });
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+
+  async function setAutostart(v: boolean) {
+    try {
+      store.data.settings = await api.updateSettings({ autostart: v });
+    } catch (e) {
+      store.showError(e);
+    }
+  }
+</script>
+
+<div class="overlay" onclick={() => (store.settingsOpen = false)}>
+  <div class="modal" onclick={(e) => e.stopPropagation()}>
+    <h2>设置{version ? ` · v${version}` : ""}</h2>
+
+    <label class="setting-row">
+      <span class="col">
+        <b>关闭按钮最小化到托盘</b>
+        <small>关闭窗口后应用驻留后台,提醒照常弹出;通过托盘图标重新打开</small>
+      </span>
+      <input
+        type="checkbox"
+        checked={store.data.settings.closeToTray}
+        onchange={(e) => setCloseToTray(e.currentTarget.checked)}
+      />
+    </label>
+
+    <label class="setting-row">
+      <span class="col">
+        <b>开机自动启动</b>
+        <small>登录 Windows 后自动在后台运行</small>
+      </span>
+      <input
+        type="checkbox"
+        checked={store.data.settings.autostart}
+        onchange={(e) => setAutostart(e.currentTarget.checked)}
+      />
+    </label>
+
+    <div class="data-dir">数据目录:{dataDir || "…"}</div>
+
+    <div>
+      <button class="btn primary" onclick={() => (store.settingsOpen = false)}>关闭</button>
+    </div>
+  </div>
+</div>
