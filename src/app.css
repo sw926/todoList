@@ -254,14 +254,6 @@ nav button.active {
   opacity: 0.7;
 }
 
-.day-sep.drag-over {
-  color: var(--accent);
-}
-
-.day-sep.drag-over::after {
-  background: var(--accent);
-}
-
 .todo-item {
   position: relative;
   background: var(--card);
@@ -269,7 +261,11 @@ nav button.active {
   border-radius: 10px;
   box-shadow: var(--shadow);
   overflow: hidden;
-  transition: opacity 0.15s;
+}
+
+/* flip 动画容器 */
+.ti-wrap {
+  position: relative;
 }
 
 /* 拖动中的源条目:半透明 + 虚线描边 */
@@ -277,28 +273,6 @@ nav button.active {
   opacity: 0.35;
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
-}
-
-/* 落点指示线:绝对定位,不改变布局避免跳动 */
-.todo-item.drop-above::before,
-.todo-item.drop-below::after {
-  content: "";
-  position: absolute;
-  left: 8px;
-  right: 8px;
-  height: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 6px rgba(37, 99, 235, 0.45);
-  z-index: 5;
-}
-
-.todo-item.drop-above::before {
-  top: -3px;
-}
-
-.todo-item.drop-below::after {
-  bottom: -3px;
 }
 
 .todo-item .row {

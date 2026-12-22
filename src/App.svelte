@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { flip } from "svelte/animate";
   import { api } from "./lib/api";
   import { store } from "./lib/store.svelte";
   import { dayLabel } from "./lib/util";
@@ -79,11 +80,12 @@
     }
   }
 
-  // ---------- 拖动排序(支持跨天) ----------
+  // ---------- 拖动排序(实时重排 + FLIP 让位动画,支持跨天) ----------
+  //
+  // 拖动经过条目时立即把拖动项移动到目标位置(仅本地数据),
+  // keyed each + animate:flip 让其余项平滑让开;松手时持久化最终位置。
 
   let dragId = $state<string | null>(null);
-  /** 落点:{day, index} = 插到该组 items[index] 之前;index=0 为组头,index=length 为组尾 */
-  let dropTarget = $state<{ day: string; index: number } | null>(null);
   const canDrag = $derived(store.search.trim() === "");
 
   function itemDragStart(e: DragEvent, g: Group, i: number) {
@@ -92,66 +94,63 @@
     if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
   }
 
+  /**
+   * 把拖动项移动到 day 组的第 index 槽(index 基于排除自身后的顺序)。
+   * 仅修改本地 sortDay/order;若位置未变化则跳过,避免 dragover 高频重排。
+   */
+  function moveLocal(id: string, day: string, index: number) {
+    const g = groups.find((x) => x.day === day);
+    if (!g) return;
+    const others = g.items.filter((t) => t.id !== id);
+    const clamped = Math.max(0, Math.min(index, others.length));
+    let order: number;
+    if (others.length === 0) order = 0;
+    else if (clamped === 0) order = others[0].order - 1;
+    else if (clamped === others.length) order = others[others.length - 1].order + 1;
+    else order = (others[clamped - 1].order + others[clamped].order) / 2;
+    const item = store.data.todos.find((t) => t.id === id);
+    if (!item) return;
+    if (item.sortDay === day && item.order === order) return;
+    item.sortDay = day;
+    item.order = order;
+  }
+
   function itemDragOver(e: DragEvent, g: Group, i: number) {
     if (!dragId) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    const target = g.items[i];
+    if (target.id === dragId) return; // 悬在自身上,位置已正确
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const next = {
-      day: g.day,
-      index: e.clientY < rect.top + rect.height / 2 ? i : i + 1,
-    };
-    // 仅在落点真正变化时更新,避免 dragover 高频重渲染
-    if (!dropTarget || dropTarget.day !== next.day || dropTarget.index !== next.index) {
-      dropTarget = next;
-    }
+    const before = e.clientY < rect.top + rect.height / 2;
+    // 条目 i 在「排除自身」数组中的下标:自身排在其前面时前移一位
+    const selfIdx = g.items.findIndex((t) => t.id === dragId);
+    const iEx = selfIdx !== -1 && selfIdx < i ? i - 1 : i;
+    moveLocal(dragId, g.day, before ? iEx : iEx + 1);
   }
 
   function headerDragOver(e: DragEvent, g: Group) {
     if (!dragId) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    if (!dropTarget || dropTarget.day !== g.day || dropTarget.index !== 0) {
-      dropTarget = { day: g.day, index: 0 };
-    }
+    moveLocal(dragId, g.day, 0);
   }
 
   function listDragOver(e: DragEvent) {
     if (dragId) e.preventDefault();
   }
 
-  async function performDrop() {
+  async function dragEnd() {
     const id = dragId;
-    const target = dropTarget;
     dragId = null;
-    dropTarget = null;
-    if (!id || !target) return;
-    const g = groups.find((x) => x.day === target.day);
-    if (!g) return;
-    let order: number;
-    if (target.index <= 0) {
-      order = (g.items[0]?.order ?? 0) - 1;
-    } else if (target.index >= g.items.length) {
-      order = (g.items[g.items.length - 1]?.order ?? 0) + 1;
-    } else {
-      order = (g.items[target.index - 1].order + g.items[target.index].order) / 2;
-    }
-    // 本地即时更新,后端落盘后由 store-changed 再对齐
-    const local = store.data.todos.find((t) => t.id === id);
-    if (local) {
-      local.sortDay = target.day;
-      local.order = order;
-    }
+    if (!id) return;
+    const item = store.data.todos.find((t) => t.id === id);
+    if (!item) return;
     try {
-      await api.reorderTodo(id, target.day, order);
+      await api.reorderTodo(item.id, item.sortDay, item.order);
     } catch (err) {
       store.showError(err);
     }
-  }
-
-  function dragEnd() {
-    dragId = null;
-    dropTarget = null;
   }
 
   onMount(() => {
@@ -206,10 +205,7 @@
   <main
     class="todo-list"
     ondragover={listDragOver}
-    ondrop={(e) => {
-      e.preventDefault();
-      performDrop();
-    }}
+    ondrop={(e) => e.preventDefault()}
   >
     {#if !store.ready}
       <div class="empty">加载中…</div>
@@ -220,28 +216,21 @@
     {:else}
       {#each groups as g (g.day)}
         <div
-          class={{ "day-sep": true, "drag-over": dropTarget?.day === g.day && dropTarget.index === 0 }}
+          class="day-sep"
           ondragover={(e) => headerDragOver(e, g)}
         >
           {g.label}<span class="day-count">{g.items.length} 项</span>
         </div>
         {#each g.items as todo, i (todo.id)}
-          <TodoItem
-            {todo}
-            draggable={canDrag}
-            dragging={dragId === todo.id}
-            dropAbove={dropTarget?.day === g.day && dropTarget.index === i}
-            dropBelow={dropTarget?.day === g.day &&
-              dropTarget.index === i + 1 &&
-              i === g.items.length - 1}
-            ondragstart={(e) => itemDragStart(e, g, i)}
-            ondragover={(e) => itemDragOver(e, g, i)}
-            ondrop={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              performDrop();
-            }}
-            ondragend={dragEnd} />
+          <div class="ti-wrap" animate:flip={{ duration: 180 }}>
+            <TodoItem
+              {todo}
+              draggable={canDrag}
+              dragging={dragId === todo.id}
+              ondragstart={(e) => itemDragStart(e, g, i)}
+              ondragover={(e) => itemDragOver(e, g, i)}
+              ondragend={dragEnd} />
+          </div>
         {/each}
       {/each}
     {/if}
